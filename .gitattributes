@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.png binary
+*.lmp binary
+*.wad binary
+*.pk3 binary
+*.dll binary
+engine/woof/** linguist-vendored

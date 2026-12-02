@@ -1,0 +1,30 @@
+{
+	"schemaVersion": 1,
+	"id": "lattedoom",
+	"version": "${version}",
+	"name": "Latte Doom",
+	"description": "The Woof source port running inside Minecraft, drawn as the world.",
+	"authors": [
+		"blackwithersteve"
+	],
+	"contact": {
+		"sources": "https://github.com/blackwithersteve/latte-doom",
+		"issues": "https://github.com/blackwithersteve/latte-doom/issues"
+	},
+	"license": "GPL-3.0-or-later",
+	"environment": "client",
+	"mixins": [
+		"lattedoom.mixins.json"
+	],
+	"entrypoints": {
+		"client": [
+			"com.blackwithersteve.lattedoom.LatteDoomClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"minecraft": "~26.2",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

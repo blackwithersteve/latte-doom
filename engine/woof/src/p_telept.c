@@ -1,0 +1,464 @@
+// Modified for Latte Doom in 2026; the changes are marked LATTE.
+//
+//  Copyright (C) 1999 by
+//  id Software, Chi Hoang, Lee Killough, Jim Flynn, Rand Phares, Ty Halderman
+//  Copyright (C) 2026 Fabian Greffrath
+//
+//  This program is free software; you can redistribute it and/or
+//  modify it under the terms of the GNU General Public License
+//  as published by the Free Software Foundation; either version 2
+//  of the License, or (at your option) any later version.
+//
+//  This program is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//  GNU General Public License for more details.
+//
+// DESCRIPTION:
+//      Teleportation.
+//
+//-----------------------------------------------------------------------------
+
+#include <stdlib.h>
+
+#include "d_player.h"
+#include "d_think.h"
+#include "doomdef.h"
+#include "doomstat.h"
+#include "doomtype.h"
+#include "info.h"
+#include "m_fixed.h"
+#include "p_map.h"
+#include "p_maputl.h"
+#include "p_mobj.h"
+#include "p_spec.h"
+#include "p_tick.h"
+#include "p_user.h"
+#include "r_defs.h"
+#include "r_main.h"
+#include "r_state.h"
+#include "s_sound.h"
+#include "sounds.h"
+#include "tables.h"
+#include "z_zone.h"
+
+//
+// TELEPORTATION
+//
+// killough 5/3/98: reformatted, cleaned up
+
+static struct
+{
+    mobj_t *telept;
+    boolean checked;
+} *sectors_telept;
+
+static void P_InitTeleptFromSector(void)
+{
+    if (sectors_telept == NULL)
+    {
+        sectors_telept = Z_Calloc(numsectors, sizeof(*sectors_telept), PU_LEVEL,
+                                  (void **)&sectors_telept);
+    }
+}
+
+void P_ResetTeleptFromSector(int i)
+{
+    if (sectors_telept == NULL)
+    {
+        P_InitTeleptFromSector();
+    }
+
+    sectors_telept[i].checked = false;
+}
+
+static mobj_t *P_TeleptFromSector(int i)
+{
+    if (sectors_telept == NULL)
+    {
+        P_InitTeleptFromSector();
+    }
+
+    if (sectors_telept[i].checked)
+    {
+        return sectors_telept[i].telept;
+    }
+
+    sectors_telept[i].telept = NULL;
+
+    for (thinker_t *thinker = thinkercap.next; thinker != &thinkercap;
+         thinker = thinker->next)
+    {
+        mobj_t *m;
+        if (thinker->function.p1 == P_MobjThinker
+            && (m = (mobj_t *)thinker)->type == MT_TELEPORTMAN
+            && m->subsector->sector - sectors == i)
+        {
+            sectors_telept[i].telept = m;
+            break;
+        }
+    }
+
+    sectors_telept[i].checked = true;
+    return sectors_telept[i].telept;
+}
+
+int EV_Teleport(line_t *line, int side, mobj_t *thing)
+{
+  mobj_t    *m;
+  int       i;
+
+  // don't teleport missiles
+  // Don't teleport if hit back of line,
+  //  so you can get out of teleporter.
+  if (side || thing->flags & MF_MISSILE)
+    return 0;
+
+  // killough 1/31/98: improve performance by using
+  // P_FindSectorFromLineTag instead of simple linear search.
+
+  for (i = -1; (i = P_FindSectorFromLineTag(line, i)) >= 0;)
+    if ((m = P_TeleptFromSector(i)) != NULL)
+        {
+          fixed_t oldx = thing->x, oldy = thing->y, oldz = thing->z;
+          player_t *player = thing->player;
+#ifdef LATTE_LIB
+          const angle_t latte_pre_angle = thing->angle; // LATTE: the turn, for the host's record
+#endif
+
+          // killough 5/12/98: exclude voodoo dolls:
+          if (player && player->mo != thing)
+            player = NULL;
+
+          if (!P_TeleportMove(thing, m->x, m->y, false)) // killough 8/9/98
+            return 0;
+
+          // [FG] game version specific differences
+          if (!demo_compatibility || gameversion != exe_final)
+          {
+          thing->z = thing->floorz;
+          }
+
+          if (player)
+          {
+            player->viewz = thing->z + player->viewheight;
+            // [crispy] center view after teleporting
+            player->centering = true;
+          }
+
+          // spawn teleport fog and emit sound at source
+          S_StartSound(P_SpawnMobj(oldx, oldy, oldz, MT_TFOG), sfx_telept);
+
+          // spawn teleport fog and emit sound at destination
+          fixed_t fog_x = m->x + 20 * finecosine[m->angle >> ANGLETOFINESHIFT];
+          fixed_t fog_y = m->y + 20 * finesine[m->angle >> ANGLETOFINESHIFT];
+          mobj_t *fog_mo = P_SpawnMobj(fog_x, fog_y, thing->z, MT_TFOG);
+          S_StartSoundSource(thing, fog_mo, sfx_telept);
+
+          if (thing->player)       // don't move for a bit // killough 10/98
+	    // killough 10/98: beta teleporters were a bit faster
+	    thing->reactiontime = beta_emulation ? 4 : 18;
+
+          thing->angle = m->angle;
+
+          thing->momx = thing->momy = thing->momz = 0;
+
+	  // killough 10/98: kill all bobbing momentum too
+	  if (player)
+	    player->momx = player->momy = 0;
+
+#ifdef LATTE_LIB
+          {
+            // LATTE: the host's record of a fog teleport
+            extern void latte_teleported(mobj_t *mo, fixed_t pre_x, fixed_t pre_y, fixed_t pre_z, angle_t da);
+            latte_teleported(thing, oldx, oldy, oldz, thing->angle - latte_pre_angle);
+          }
+#endif
+
+          return 1;
+        }
+  return 0;
+}
+
+//
+// Silent TELEPORTATION, by Lee Killough
+// Primarily for rooms-over-rooms etc.
+//
+
+int EV_SilentTeleport(line_t *line, int side, mobj_t *thing)
+{
+  int       i;
+  mobj_t    *m;
+
+  // don't teleport missiles
+  // Don't teleport if hit back of line,
+  // so you can get out of teleporter.
+
+  if (side || thing->flags & MF_MISSILE)
+    return 0;
+
+  for (i = -1; (i = P_FindSectorFromLineTag(line, i)) >= 0;)
+    if ((m = P_TeleptFromSector(i)) != NULL)
+        {
+          // Height of thing above ground, in case of mid-air teleports:
+          fixed_t z = thing->z - thing->floorz;
+
+          // Get the angle between the exit thing and source linedef.
+          // Rotate 90 degrees, so that walking perpendicularly across
+          // teleporter linedef causes thing to exit in the direction
+          // indicated by the exit thing.
+          angle_t angle =
+            R_PointToAngle2(0, 0, line->dx, line->dy) - m->angle + ANG90;
+
+          // Sine, cosine of angle adjustment
+          fixed_t s = finesine[angle>>ANGLETOFINESHIFT];
+          fixed_t c = finecosine[angle>>ANGLETOFINESHIFT];
+
+          // Momentum of thing crossing teleporter linedef
+          fixed_t momx = thing->momx;
+          fixed_t momy = thing->momy;
+
+          // Whether this is a player, and if so, a pointer to its player_t
+          player_t *player = thing->player;
+
+#ifdef LATTE_LIB
+          // LATTE: where it stood, for the interpolation carry (to a thing)
+          const fixed_t latte_pre_x = thing->x, latte_pre_y = thing->y, latte_pre_z = thing->z;
+          const int latte_pre_interp = thing->interp;
+#endif
+
+          // Attempt to teleport, aborting if blocked
+          if (!P_TeleportMove(thing, m->x, m->y, false)) // killough 8/9/98
+            return 0;
+
+          // Rotate thing according to difference in angles
+          thing->angle += angle;
+
+          // Adjust z position to be same height above ground as before
+          thing->z = z + thing->floorz;
+
+          // Rotate thing's momentum to come out of exit just like it entered
+          thing->momx = FixedMul(momx, c) - FixedMul(momy, s);
+          thing->momy = FixedMul(momy, c) + FixedMul(momx, s);
+
+          // Adjust player's view, in case there has been a height change
+          // Voodoo dolls are excluded by making sure player->mo == thing.
+          if (player && player->mo == thing)
+            {
+              // Save the current deltaviewheight, used in stepping
+              fixed_t deltaviewheight = player->deltaviewheight;
+
+              // Clear deltaviewheight, since we don't want any changes
+              player->deltaviewheight = 0;
+
+              // Set player's view according to the newly set parameters
+              P_CalcHeight(player);
+
+              // Reset the delta to have the same dynamics as before
+              player->deltaviewheight = deltaviewheight;
+            }
+#ifdef LATTE_LIB
+          {
+            // LATTE: the interpolation origin crosses with it (to a thing)
+            extern void latte_silent_moved(mobj_t *thing, player_t *player, fixed_t pre_x, fixed_t pre_y, fixed_t pre_z,
+                                           int pre_interp, angle_t angle, fixed_t s, fixed_t c, const line_t *line,
+                                           const line_t *exit, boolean reverse, const mobj_t *m);
+            latte_silent_moved(thing, player, latte_pre_x, latte_pre_y, latte_pre_z, latte_pre_interp, angle, s, c,
+                               line, NULL, false, m);
+          }
+#endif
+          return 1;
+        }
+  return 0;
+}
+
+//
+// Silent linedef-based TELEPORTATION, by Lee Killough
+// Primarily for rooms-over-rooms etc.
+// This is the complete player-preserving kind of teleporter.
+// It has advantages over the teleporter with thing exits.
+//
+
+// maximum fixed_t units to move object to avoid hiccups
+#define FUDGEFACTOR 10
+
+int EV_SilentLineTeleport(line_t *line, int side, mobj_t *thing,
+                          boolean reverse)
+{
+  int i;
+  line_t *l;
+
+  if (side || thing->flags & MF_MISSILE)
+    return 0;
+
+  for (i = -1; (i = P_FindLineFromLineTag(line, i)) >= 0;)
+    if ((l=lines+i) != line && l->backsector)
+      {
+        // Get the thing's position along the source linedef
+        fixed_t pos = abs(line->dx) > abs(line->dy) ?
+          FixedDiv(thing->x - line->v1->x, line->dx) :
+          FixedDiv(thing->y - line->v1->y, line->dy) ;
+
+        // Get the angle between the two linedefs, for rotating
+        // orientation and momentum. Rotate 180 degrees, and flip
+        // the position across the exit linedef, if reversed.
+        angle_t angle = (reverse ? pos = FRACUNIT-pos, 0 : ANG180) +
+          R_PointToAngle2(0, 0, l->dx, l->dy) -
+          R_PointToAngle2(0, 0, line->dx, line->dy);
+
+        // Interpolate position across the exit linedef
+        fixed_t x = l->v2->x - FixedMul(pos, l->dx);
+        fixed_t y = l->v2->y - FixedMul(pos, l->dy);
+
+        // Sine, cosine of angle adjustment
+        fixed_t s = finesine[angle>>ANGLETOFINESHIFT];
+        fixed_t c = finecosine[angle>>ANGLETOFINESHIFT];
+
+        // Maximum distance thing can be moved away from interpolated
+        // exit, to ensure that it is on the correct side of exit linedef
+        int fudge = FUDGEFACTOR;
+
+        // Whether this is a player, and if so, a pointer to its player_t.
+        // Voodoo dolls are excluded by making sure thing->player->mo==thing.
+        player_t *player = thing->player && thing->player->mo == thing ?
+          thing->player : NULL;
+
+        // Whether walking towards first side of exit linedef steps down
+        int stepdown =
+          l->frontsector->floorheight < l->backsector->floorheight;
+
+        // Height of thing above ground
+        fixed_t z = thing->z - thing->floorz;
+
+        // Side to exit the linedef on positionally.
+        //
+        // Notes:
+        //
+        // This flag concerns exit position, not momentum. Due to
+        // roundoff error, the thing can land on either the left or
+        // the right side of the exit linedef, and steps must be
+        // taken to make sure it does not end up on the wrong side.
+        //
+        // Exit momentum is always towards side 1 in a reversed
+        // teleporter, and always towards side 0 otherwise.
+        //
+        // Exiting positionally on side 1 is always safe, as far
+        // as avoiding oscillations and stuck-in-wall problems,
+        // but may not be optimum for non-reversed teleporters.
+        //
+        // Exiting on side 0 can cause oscillations if momentum
+        // is towards side 1, as it is with reversed teleporters.
+        //
+        // Exiting on side 1 slightly improves player viewing
+        // when going down a step on a non-reversed teleporter.
+
+        int side = reverse || (player && stepdown);
+
+        // Make sure we are on correct side of exit linedef.
+        while (P_PointOnLineSide(x, y, l) != side && --fudge>=0)
+          if (abs(l->dx) > abs(l->dy))
+            y -= (l->dx < 0) != side ? -1 : 1;
+          else
+            x += (l->dy < 0) != side ? -1 : 1;
+
+#ifdef LATTE_LIB
+        // LATTE: where it stood, for the interpolation carry (line to line)
+        const fixed_t latte_pre_x = thing->x, latte_pre_y = thing->y, latte_pre_z = thing->z;
+        const int latte_pre_interp = thing->interp;
+#endif
+
+        // Attempt to teleport, aborting if blocked
+        if (!P_TeleportMove(thing, x, y, false)) // killough 8/9/98
+          return 0;
+
+        // Adjust z position to be same height above ground as before.
+        // Ground level at the exit is measured as the higher of the
+        // two floor heights at the exit linedef.
+        thing->z = z + sides[l->sidenum[stepdown]].sector->floorheight;
+
+        // Rotate thing's orientation according to difference in linedef angles
+        thing->angle += angle;
+
+        // Momentum of thing crossing teleporter linedef
+        x = thing->momx;
+        y = thing->momy;
+
+        // Rotate thing's momentum to come out of exit just like it entered
+        thing->momx = FixedMul(x, c) - FixedMul(y, s);
+        thing->momy = FixedMul(y, c) + FixedMul(x, s);
+
+        // Adjust a player's view, in case there has been a height change
+        if (player)
+          {
+            // Save the current deltaviewheight, used in stepping
+            fixed_t deltaviewheight = player->deltaviewheight;
+
+            // Clear deltaviewheight, since we don't want any changes now
+            player->deltaviewheight = 0;
+
+            // Set player's view according to the newly set parameters
+            P_CalcHeight(player);
+
+            // Reset the delta to have the same dynamics as before
+            player->deltaviewheight = deltaviewheight;
+          }
+
+#ifdef LATTE_LIB
+        {
+          // LATTE: the interpolation origin crosses with it (line to line)
+          extern void latte_silent_moved(mobj_t *thing, player_t *player, fixed_t pre_x, fixed_t pre_y, fixed_t pre_z,
+                                         int pre_interp, angle_t angle, fixed_t s, fixed_t c, const line_t *line,
+                                         const line_t *exit, boolean reverse, const mobj_t *m);
+          latte_silent_moved(thing, player, latte_pre_x, latte_pre_y, latte_pre_z, latte_pre_interp, angle, s, c,
+                             line, l, reverse, NULL);
+        }
+#endif
+
+        return 1;
+      }
+  return 0;
+}
+
+//----------------------------------------------------------------------------
+//
+// $Log: p_telept.c,v $
+// Revision 1.13  1998/05/12  06:10:43  killough
+// Fix silent teleporter bugs
+//
+// Revision 1.12  1998/05/10  23:41:37  killough
+// Fix silent teleporters, add lots of comments
+//
+// Revision 1.11  1998/05/07  00:55:08  killough
+// Fix exit position of reversed teleporters
+//
+// Revision 1.10  1998/05/03  22:36:39  killough
+// beautification, #includes
+//
+// Revision 1.9  1998/04/17  10:27:56  killough
+// Use P_FindLineFromLineTag() to improve speed, add FUDGEFACTOR macro
+//
+// Revision 1.8  1998/04/16  06:31:51  killough
+// Fix double-teleportation problems
+//
+// Revision 1.7  1998/04/14  22:03:18  killough
+// add parens
+//
+// Revision 1.6  1998/04/14  18:49:56  jim
+// Added monster only and reverse teleports
+//
+// Revision 1.5  1998/03/20  00:30:31  phares
+// Changed friction to linedef control
+//
+// Revision 1.4  1998/02/17  06:18:19  killough
+// Add silent teleporter w/ exit thing, rename other
+//
+// Revision 1.3  1998/02/02  13:16:59  killough
+// Add silent teleporter
+//
+// Revision 1.2  1998/01/26  19:24:30  phares
+// First rev with no ^Ms
+//
+// Revision 1.1.1.1  1998/01/19  14:03:01  rand
+// Lee's Jan 19 sources
+//
+//----------------------------------------------------------------------------

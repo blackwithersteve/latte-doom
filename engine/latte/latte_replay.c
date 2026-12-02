@@ -1,0 +1,502 @@
+#include <SDL3/SDL.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "latte_api.h"
+
+#include "d_player.h"
+#include "doomstat.h"
+#include "g_game.h"
+#include "memio.h"
+#include "p_mobj.h"
+#include "tables.h"
+
+#define VERSION 1
+#define DIRECT 1
+#define AUTO 2
+#define HEAD 12
+#define ENTRY 5
+#define STEVE_SECTION 1 // head byte 5: Steve's records follow the aims
+#define REC_HEAD 8      // a record: its tic (4 bytes), its kind, 0, its count of ints (2 bytes)
+
+extern boolean freelook, latte_direct_autoaim;
+extern int playback_tic;
+extern void latte_host_restate(void), latte_host_guard_reset(void);
+
+typedef struct
+{
+    int pitch;
+    byte flags;
+} aim_t;
+
+static aim_t *aims;
+static int count, cap;
+static boolean asked, loaded, taken, made;
+static int base = -1, written;
+static int replay_auto;
+
+static byte *steve;
+static size_t steve_len, steve_cap;
+static boolean steve_loaded;
+static int *tic_at, *drive_at, *boxes_at;
+static int steve_tics;
+static int now_tic = -1;
+static size_t cursor[LATTE_REC_KINDS];
+static int last_drive = -1, boxes_made = -1, boxes_put = -1, boxes_applied = -2;
+static boolean carry_taken;
+static SDL_SpinLock mc_lock;
+static byte *mc_pending;
+static size_t mc_len, mc_cap;
+
+static void Want(int n)
+{
+    if (n > cap)
+    {
+        cap = MAX(n, cap * 2 + 256);
+        aims = realloc(aims, cap * sizeof(*aims));
+    }
+}
+
+static int Flags(void)
+{
+    return (direct_vertical_aiming ? DIRECT : 0) | (latte_direct_autoaim ? AUTO : 0);
+}
+
+static boolean Recording(void)
+{
+    return demorecording && !demoplayback && (asked || taken);
+}
+
+void latte_replay_record(int on)
+{
+    asked = on != 0;
+    P_UpdateDirectVerticalAiming();
+}
+
+int latte_replay_recording(void)
+{
+    return Recording();
+}
+
+static boolean Playing(void)
+{
+    return loaded && demoplayback;
+}
+
+boolean latte_replay_steve_playing(void)
+{
+    return steve_loaded && Playing();
+}
+
+boolean latte_replay_steve(void)
+{
+    return Recording() || latte_replay_steve_playing();
+}
+
+// PlayerSlope (p_user.c) for a pitch put back
+static fixed_t Slope(int pitch)
+{
+    return pitch ? -finetangent[(ANG90 - pitch) >> ANGLETOFINESHIFT] : 0;
+}
+
+static int Int(const byte *p)
+{
+    return (int)(p[0] | p[1] << 8 | p[2] << 16 | (unsigned)p[3] << 24);
+}
+
+static void Put32(byte *p, int v)
+{
+    p[0] = v & 0xff;
+    p[1] = v >> 8 & 0xff;
+    p[2] = v >> 16 & 0xff;
+    p[3] = (unsigned)v >> 24 & 0xff;
+}
+
+static void SteveWant(size_t n)
+{
+    if (steve_len + n > steve_cap)
+    {
+        steve_cap = MAX(steve_len + n, steve_cap * 2 + 65536);
+        steve = realloc(steve, steve_cap);
+    }
+}
+
+static unsigned kinds_seen;
+
+static void ForgetSteve(void)
+{
+    kinds_seen = 0;
+    steve_len = 0;
+    steve_loaded = false;
+    steve_tics = 0;
+    free(tic_at);
+    free(drive_at);
+    free(boxes_at);
+    tic_at = drive_at = boxes_at = NULL;
+    last_drive = boxes_made = boxes_put = -1;
+    boxes_applied = -2;
+    carry_taken = false;
+}
+
+static boolean IndexSteve(void)
+{
+    int last = -1;
+    for (size_t at = 0; at < steve_len;)
+    {
+        if (steve_len - at < REC_HEAD)
+        {
+            return false;
+        }
+        const int tic = Int(steve + at), n = steve[at + 6] | steve[at + 7] << 8;
+        const size_t size = REC_HEAD + (size_t)n * (steve[at + 4] == LATTE_REC_MC ? 1 : 4);
+        if (tic < last || tic < 0 || tic > 35 * 60 * 60 * 24 || size > steve_len - at)
+        {
+            return false;
+        }
+        last = tic;
+        kinds_seen |= 1u << (steve[at + 4] & 31);
+        at += size;
+    }
+    steve_tics = last + 1;
+    tic_at = malloc(sizeof(int) * (steve_tics + 1));
+    drive_at = malloc(sizeof(int) * (steve_tics + 1));
+    boxes_at = malloc(sizeof(int) * (steve_tics + 1));
+    int tic = 0, drive = 0, boxes = -1;
+    for (size_t at = 0; at <= steve_len;)
+    {
+        const int t = at < steve_len ? Int(steve + at) : steve_tics;
+        for (; tic <= t && tic <= steve_tics; tic++)
+        {
+            tic_at[tic] = (int)at;
+            drive_at[tic] = drive;
+            boxes_at[tic] = boxes;
+        }
+        if (at == steve_len)
+        {
+            break;
+        }
+        const int kind = steve[at + 4], n = steve[at + 6] | steve[at + 7] << 8;
+        if (kind == LATTE_REC_DRIVE && n == 1)
+        {
+            drive = Int(steve + at + REC_HEAD) != 0;
+            drive_at[t] = drive;
+        }
+        else if (kind == LATTE_REC_BOXES)
+        {
+            boxes = (int)at;
+            boxes_at[t] = boxes;
+        }
+        at += REC_HEAD + (size_t)n * (kind == LATTE_REC_MC ? 1 : 4);
+    }
+    return true;
+}
+
+void latte_replay_load(const unsigned char *lump, int size)
+{
+    loaded = taken = false;
+    count = 0;
+    ForgetSteve();
+    latte_host_guard_reset();
+    if (!lump || size < HEAD || memcmp(lump, "LTRP", 4) || lump[4] != VERSION)
+    {
+        return;
+    }
+    const int n = Int(lump + 8);
+    if (n < 0 || HEAD + (long long)n * ENTRY > size)
+    {
+        return;
+    }
+    Want(n);
+    for (int i = 0; i < n; i++)
+    {
+        const unsigned char *p = lump + HEAD + i * ENTRY;
+        aims[i].pitch = Int(p);
+        aims[i].flags = p[4];
+    }
+    count = n;
+    loaded = true;
+    const long long at = HEAD + (long long)n * ENTRY;
+    if ((lump[5] & STEVE_SECTION) && at + 4 <= size)
+    {
+        const int len = Int(lump + at);
+        if (len >= 0 && at + 4 + len <= size)
+        {
+            SteveWant(len);
+            memcpy(steve, lump + at + 4, len);
+            steve_len = len;
+            steve_loaded = IndexSteve();
+            if (!steve_loaded)
+            {
+                ForgetSteve();
+            }
+        }
+    }
+}
+
+// p_mobj.c's P_UpdateDirectVerticalAiming: while recording, the player's own aim stays
+void latte_replay_aiming(void)
+{
+    if (Recording() || (loaded && demorecording))
+    {
+        direct_vertical_aiming = default_direct_vertical_aiming && freelook;
+    }
+}
+
+void latte_replay_put(int kind, const int *v, int n)
+{
+    if (!Recording() || now_tic < 0 || n < 0 || n > 0xffff)
+    {
+        return;
+    }
+    SteveWant(REC_HEAD + (size_t)n * 4);
+    byte *p = steve + steve_len;
+    Put32(p, now_tic);
+    p[4] = (byte)kind;
+    p[5] = 0;
+    p[6] = n & 0xff;
+    p[7] = n >> 8 & 0xff;
+    for (int i = 0; i < n; i++)
+    {
+        Put32(p + REC_HEAD + i * 4, v[i]);
+    }
+    steve_len += REC_HEAD + (size_t)n * 4;
+}
+
+boolean latte_replay_has(int kind)
+{
+    return latte_replay_steve_playing() && kind > 0 && kind < 32 && (kinds_seen >> kind & 1);
+}
+
+// the tic's next record of the kind: its count of ints, -1 when none is left
+int latte_replay_get(int kind, int *v, int most)
+{
+    if (!latte_replay_steve_playing() || now_tic < 0 || now_tic >= steve_tics || kind <= 0 || kind >= LATTE_REC_KINDS)
+    {
+        return -1;
+    }
+    size_t at = cursor[kind];
+    const size_t end = tic_at[now_tic + 1];
+    while (at < end)
+    {
+        const int k = steve[at + 4], n = steve[at + 6] | steve[at + 7] << 8;
+        const size_t size = REC_HEAD + (size_t)n * (k == LATTE_REC_MC ? 1 : 4);
+        if (k == kind)
+        {
+            for (int i = 0; i < n && i < most; i++)
+            {
+                v[i] = Int(steve + at + REC_HEAD + i * 4);
+            }
+            cursor[kind] = at + size;
+            return n;
+        }
+        at += size;
+    }
+    cursor[kind] = end;
+    return -1;
+}
+
+int latte_replay_drive(void)
+{
+    return now_tic >= 0 && now_tic < steve_tics && drive_at[now_tic];
+}
+
+// Minecraft's bytes for each of its ticks, kept with the next tic; any thread
+void latte_replay_mc(const unsigned char *data, int len)
+{
+    if (!data || len <= 0)
+    {
+        return;
+    }
+    SDL_LockSpinlock(&mc_lock);
+    if (mc_len + len > mc_cap)
+    {
+        mc_cap = MAX(mc_len + len, mc_cap * 2 + 4096);
+        mc_pending = realloc(mc_pending, mc_cap);
+    }
+    memcpy(mc_pending + mc_len, data, len);
+    mc_len += len;
+    SDL_UnlockSpinlock(&mc_lock);
+}
+
+static void PutBytes(const byte *data, size_t len)
+{
+    SteveWant(REC_HEAD + len);
+    byte *p = steve + steve_len;
+    Put32(p, now_tic);
+    p[4] = LATTE_REC_MC;
+    p[5] = 0;
+    p[6] = len & 0xff;
+    p[7] = len >> 8 & 0xff;
+    memcpy(p + REC_HEAD, data, len);
+    steve_len += REC_HEAD + len;
+}
+
+void latte_replay_carry_taken(void)
+{
+    if (Recording())
+    {
+        carry_taken = true;
+    }
+}
+
+extern int latte_host_drive_now(void);
+extern int latte_host_box_version(void);
+extern int latte_host_box_list(int *out);
+extern void latte_host_box_replay(const int *boxes, int n);
+extern void latte_host_carry_reset(void);
+extern void latte_host_boxes_latch(void);
+
+void latte_replay_written(void)
+{
+    if (base < 0 && loaded && demorecording && !demoplayback)
+    {
+        taken = true;
+    }
+    if (!Recording())
+    {
+        return;
+    }
+    if (base < 0)
+    {
+        base = playback_tic;
+        count = taken ? MIN(count, base) : 0;
+        steve_len = taken && steve_loaded && base <= steve_tics ? (size_t)tic_at[base] : 0;
+        boxes_put = steve_len ? 0 : -1;
+        latte_host_restate();
+        steve_loaded = false;
+        loaded = false;
+        P_UpdateDirectVerticalAiming();
+    }
+    const int i = base + written++;
+    Want(i + 1);
+    aims[i].pitch = players[consoleplayer].pitch;
+    aims[i].flags = Flags();
+    count = i + 1;
+    made = true;
+    now_tic = i;
+    const int drive = latte_host_drive_now();
+    if (drive != last_drive)
+    {
+        latte_replay_put(LATTE_REC_DRIVE, &drive, 1);
+        last_drive = drive;
+    }
+    const int version = latte_host_box_version();
+    if (version != boxes_made)
+    {
+        static int list[LATTE_BOX_MAX * LATTE_BOX_INTS + 1];
+        const int n = latte_host_box_list(list + 1);
+        list[0] = n;
+        if (n > 0 || boxes_put >= 0)
+        {
+            latte_replay_put(LATTE_REC_BOXES, list, 1 + n * LATTE_BOX_INTS);
+            boxes_put = version;
+        }
+        boxes_made = version;
+    }
+    if (carry_taken)
+    {
+        latte_replay_put(LATTE_REC_CARRY, NULL, 0);
+        carry_taken = false;
+    }
+    SDL_LockSpinlock(&mc_lock);
+    for (size_t at = 0; at < mc_len; at += 65535)
+    {
+        PutBytes(mc_pending + at, MIN(mc_len - at, (size_t)65535));
+    }
+    mc_len = 0;
+    SDL_UnlockSpinlock(&mc_lock);
+}
+
+void latte_replay_read(void)
+{
+    if (!latte_replay_steve_playing())
+    {
+        return;
+    }
+    now_tic = playback_tic - 1;
+    if (now_tic < 0 || now_tic >= steve_tics)
+    {
+        now_tic = -1;
+        return;
+    }
+    for (int k = 0; k < LATTE_REC_KINDS; k++)
+    {
+        cursor[k] = tic_at[now_tic];
+    }
+    extern int latte_level_epoch;
+    static int applied_epoch = -1;
+    const int boxes = boxes_at[now_tic];
+    if (boxes != boxes_applied || applied_epoch != latte_level_epoch)
+    {
+        const int n = boxes < 0 ? 0 : Int(steve + boxes + REC_HEAD);
+        static int list[LATTE_BOX_MAX * LATTE_BOX_INTS];
+        for (int i = 0; i < n * LATTE_BOX_INTS && i < LATTE_BOX_MAX * LATTE_BOX_INTS; i++)
+        {
+            list[i] = Int(steve + boxes + REC_HEAD + 4 + i * 4);
+        }
+        latte_host_box_replay(list, MIN(n, LATTE_BOX_MAX));
+        boxes_applied = boxes;
+        applied_epoch = latte_level_epoch;
+    }
+    int none;
+    if (latte_replay_get(LATTE_REC_CARRY, &none, 0) >= 0)
+    {
+        latte_host_carry_reset();
+    }
+    latte_host_boxes_latch();
+}
+
+void latte_replay_pitch(player_t *player)
+{
+    if (player != &players[consoleplayer])
+    {
+        return;
+    }
+    if (Recording() && written > 0)
+    {
+        aims[base + written - 1].pitch = player->pitch;
+        aims[base + written - 1].flags = Flags();
+    }
+    else if (Playing())
+    {
+        const int i = playback_tic - 1;
+        if (i >= 0 && i < count)
+        {
+            player->pitch = aims[i].pitch;
+            player->slope = Slope(aims[i].pitch);
+            direct_vertical_aiming = (aims[i].flags & DIRECT) != 0;
+            replay_auto = (aims[i].flags & AUTO) != 0;
+        }
+    }
+}
+
+boolean latte_aim_auto(void)
+{
+    return Playing() ? replay_auto : latte_direct_autoaim;
+}
+
+size_t latte_replay_footer(MEMFILE *stream)
+{
+    if (!made)
+    {
+        return 0;
+    }
+    byte head[HEAD] = {'L', 'T', 'R', 'P', VERSION, STEVE_SECTION, 0, 0};
+    Put32(head + 8, count);
+    mem_fwrite(head, 1, HEAD, stream);
+    for (int i = 0; i < count; i++)
+    {
+        byte entry[ENTRY];
+        Put32(entry, aims[i].pitch);
+        entry[4] = aims[i].flags;
+        mem_fwrite(entry, 1, ENTRY, stream);
+    }
+    byte len[4];
+    Put32(len, (int)steve_len);
+    mem_fwrite(len, 1, 4, stream);
+    if (steve_len)
+    {
+        mem_fwrite(steve, 1, steve_len, stream);
+    }
+    return HEAD + (size_t)count * ENTRY + 4 + steve_len;
+}

@@ -1,0 +1,75 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+version = project.mod_version
+group = project.maven_group
+
+repositories {
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
+
+loom {
+	runs {
+		client {
+			programArgs("--username", "Steve")
+			vmArgs("--enable-native-access=ALL-UNNAMED")
+		}
+	}
+}
+
+processResources {
+	inputs.property "version", project.version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": project.version
+	}
+	// built by engine/build.sh
+	doFirst {
+		if (!file("${rootDir}/../engine/out/latte_doom.dll").exists()) {
+			throw new GradleException("engine/out/latte_doom.dll is missing: run engine/build.sh")
+		}
+	}
+	from("${rootDir}/../engine/out") {
+		into "natives/win-x64"
+		include "*.dll", "woof.pk3"
+	}
+	doLast {
+		def dir = file("${destinationDir}/natives/win-x64")
+		if (dir.exists()) {
+			def names = dir.listFiles().findAll { it.name.endsWith('.dll') || it.name == 'woof.pk3' }.collect { it.name }.sort()
+			new File(dir, "files.txt").text = names.join('\n') + '\n'
+		}
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+	it.options.encoding = 'UTF-8'
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+	from("${rootDir}/../LICENSE") {
+		rename { "${it}_${project.base.archivesName.get()}" }
+	}
+	into("licenses") {
+		from("${rootDir}/../CREDITS.md")
+		from("${rootDir}/../engine/licenses")
+	}
+	into("licenses/woof") {
+		includeEmptyDirs = false
+		from("${rootDir}/../engine/woof") {
+			include "COPYING", "README.md", "third-party/*/LICENSE", "third-party/*/COPYING", "third-party/base64/README"
+		}
+	}
+}

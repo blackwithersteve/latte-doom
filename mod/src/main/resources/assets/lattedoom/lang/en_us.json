@@ -1,0 +1,8 @@
+{
+  "key.lattedoom.picker": "WAD picker (open / close)",
+  "key.lattedoom.picker_doom": "WAD picker on the DOOM screen",
+  "key.lattedoom.use": "DOOM use (doors, switches) as Steve",
+  "key.lattedoom.switch": "Switch between the marine and Steve",
+  "key.lattedoom.console": "Console (down and up)",
+  "key.category.lattedoom.lattedoom": "Latte Doom"
+}

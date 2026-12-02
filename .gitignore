@@ -1,0 +1,11 @@
+engine/build-*/
+engine/out/
+mod/build/
+mod/.gradle/
+mod/run/
+.idea/
+*.iml
+.vscode/
+*.log
+*.[wW][aA][dD]
+!engine/woof/**

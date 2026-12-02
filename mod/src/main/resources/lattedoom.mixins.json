@@ -1,0 +1,37 @@
+{
+	"required": false,
+	"minVersion": "0.8",
+	"package": "com.blackwithersteve.lattedoom.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"ArrowShotMixin",
+		"CameraRideMixin",
+		"ChatLogAccess",
+		"EntityMoveMixin",
+		"EntityRideMixin",
+		"GlassMixin",
+		"GuiStateAccess",
+		"HandMixin",
+		"LevelBlocksMixin",
+		"LevelTapeMixin",
+		"MarineCameraMixin",
+		"MarineHudMixin",
+		"MarineOverlayMixin",
+		"MarineRenderMixin",
+		"PickMixin",
+		"PuppetMoveMixin",
+		"PuppetPushMixin",
+		"PuppetWallMixin",
+		"ServerTravelMixin",
+		"SneakEdgeMixin",
+		"SteveBarsMixin",
+		"StandInNameMixin",
+		"SteveEscapeMixin",
+		"ThrowableShotMixin",
+		"TridentAccess",
+		"TurnMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}
