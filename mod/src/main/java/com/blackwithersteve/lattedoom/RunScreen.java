@@ -58,7 +58,7 @@ final class RunScreen extends Screen {
     static void open(Minecraft mc, WoofEngine engine) {
         final PickerArt art = art(engine);
         if (art == null || mc.player == null) {
-            LatteDoomClient.LOG.warn("no DOOM art for Steve's altar; the intermission goes on");
+            Latte.LOG.warn("no DOOM art for Steve's altar; the intermission goes on");
             engine.nativeApi().postRunGo(0);
             return;
         }
@@ -296,7 +296,7 @@ final class RunScreen extends Screen {
             final ServerPlayer sp = server.getPlayerList().getPlayer(id);
             final String no = sp == null ? "no player" : SteveAltar.buy(sp, slot, key);
             if (no != null) {
-                LatteDoomClient.LOG.info("the altar did not sell {} for slot {}: {}", key, slot, no);
+                Latte.LOG.info("the altar did not sell {} for slot {}: {}", key, slot, no);
             }
         });
     }

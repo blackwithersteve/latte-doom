@@ -159,12 +159,12 @@ public final class ReplayView {
     }
 
     private static double[] camera(Minecraft mc) {
-        final WoofEngine eng = LatteDoomClient.engine();
-        if (!(mc.gui.screen() instanceof WoofScreen) || mc.player == null || mc.level == null || playing(eng) == null
-            || !Voidworld.inside(mc)) {
+        final WoofEngine eng = Woof.engine();
+        if (!(mc.gui.screen() instanceof DoomScreen) || mc.player == null || mc.level == null || playing(eng) == null
+            || !LevelWorld.is(mc.level)) {
             return null;
         }
-        final WorldPass pass = LatteDoomClient.worldPass();
+        final WorldPass pass = Woof.worldPass();
         final WoofEngine.Frame f = eng.frame();
         final WoofEngine.Pin p = eng.pin();
         final Snapshot s = p == null ? null : p.snap();
@@ -281,8 +281,8 @@ public final class ReplayView {
     }
 
     static void tick(Minecraft mc) {
-        final WoofEngine eng = LatteDoomClient.engine();
-        if (playing(eng) == null || !(mc.gui.screen() instanceof WoofScreen)) {
+        final WoofEngine eng = Woof.engine();
+        if (playing(eng) == null || !(mc.gui.screen() instanceof DoomScreen)) {
             stop(mc);
             return;
         }
@@ -313,7 +313,7 @@ public final class ReplayView {
     }
 
     static boolean key(KeyEvent event) {
-        if (playing(LatteDoomClient.engine()) == null) {
+        if (playing(Woof.engine()) == null) {
             return false;
         }
         switch (event.key()) {
@@ -358,7 +358,7 @@ public final class ReplayView {
     }
 
     static boolean look(double dx, double dy) {
-        if (!free || playing(LatteDoomClient.engine()) == null) {
+        if (!free || playing(Woof.engine()) == null) {
             return false;
         }
         final var o = Minecraft.getInstance().options;
@@ -372,8 +372,8 @@ public final class ReplayView {
         if (!frame || anchor == null) {
             return;
         }
-        final WoofEngine engine = LatteDoomClient.engine();
-        final WorldPass pass = LatteDoomClient.worldPass();
+        final WoofEngine engine = Woof.engine();
+        final WorldPass pass = Woof.worldPass();
         final Minecraft mc = Minecraft.getInstance();
         final WoofEngine.Pin p = pin;
         final Snapshot snap = p == null ? null : p.snap();
@@ -390,7 +390,7 @@ public final class ReplayView {
             snap.projection / 65536.0);
         final Matrix4f clip = new Matrix4f(cam.projectionMatrix).mul(cam.viewRotationMatrix).mul(MAP_TO_WORLD);
         final boolean drawn = pass.renderInWorld(view, clip, main.getColorTextureView(), main.getDepthTextureView(), main.width, main.height,
-            levelW, levelH, Voidworld.inside(mc), p, plain());
+            levelW, levelH, LevelWorld.is(mc.level), p, plain());
         engine.levelShown(mc.getFrameTimeNs(), drawn ? snap.videoHeight : 0);
     }
 

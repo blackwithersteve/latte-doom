@@ -34,13 +34,13 @@ public final class MarineView {
     public static double[] place() {
         newFrame();
         final Minecraft mc = Minecraft.getInstance();
-        if (!enabled || !(mc.gui.screen() instanceof WoofScreen screen) || !screen.aspectCorrect() || SteveMode.on()
-            || mc.player == null || mc.getCameraEntity() != mc.player || !Voidworld.inside(mc)) {
+        if (!enabled || !(mc.gui.screen() instanceof DoomScreen screen) || !screen.aspectCorrect() || Steve.on()
+            || mc.player == null || mc.getCameraEntity() != mc.player || !LevelWorld.is(mc.level)) {
             return null;
         }
-        final FreeCamera.Anchor a = SteveMode.anchor();
-        final WoofEngine eng = LatteDoomClient.engine();
-        final WorldPass pass = LatteDoomClient.worldPass();
+        final FreeCamera.Anchor a = Steve.anchor();
+        final WoofEngine eng = Woof.engine();
+        final WorldPass pass = Woof.worldPass();
         if (a == null || eng == null || !eng.running() || !eng.ownView() || pass == null || pass.failure() != null
             || pass.mergeFailure() != null) {
             return null;
@@ -48,7 +48,7 @@ public final class MarineView {
         final WoofEngine.Pin p = eng.pin();
         final Snapshot s = p == null ? null : p.snap();
         final WoofEngine.Scene level = eng.scene();
-        if (s == null || s.gamestate != Snapshot.GS_LEVEL || s.demoPlayback || s.automapActive || s.epoch != SteveMode.anchorEpoch()
+        if (s == null || s.gamestate != Snapshot.GS_LEVEL || s.demoPlayback || s.automapActive || s.epoch != Steve.anchorEpoch()
             || level == null || level.level().epoch != s.epoch || s.projection <= 0 || s.viewWidth <= 0 || s.viewHeight <= 0
             || s.videoWidth <= 0 || s.videoHeight <= 0) {
             return null;
@@ -66,6 +66,11 @@ public final class MarineView {
 
     public static boolean frame() {
         return frame;
+    }
+
+    // must match WoofScreen.extractBackground
+    public static boolean worldHidden() {
+        return !frame && !ReplayView.world() && Minecraft.getInstance().gui.screen() instanceof DoomScreen;
     }
 
     static WoofEngine.Pin pin() {
@@ -100,7 +105,7 @@ public final class MarineView {
             return;
         }
         merge = false;
-        final WorldPass pass = LatteDoomClient.worldPass();
+        final WorldPass pass = Woof.worldPass();
         final CameraRenderState cam = ctx.levelState().cameraRenderState;
         if (pass == null || cam == null || cam.projectionMatrix == null) {
             return;
@@ -113,7 +118,7 @@ public final class MarineView {
             cam.projectionMatrix.m22(), cam.projectionMatrix.m32(), zeroToOne, mergeSmoothed, clip) && pass.mergeFailure() != null
             && told != pass) {
             told = pass;
-            LatteDoomClient.chat("the marine's view of the world failed (" + pass.mergeFailure() + "); the DOOM screen is as before");
+            Latte.chat("the marine's view of the world failed (" + pass.mergeFailure() + "); the DOOM screen is as before");
         }
     }
 

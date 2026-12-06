@@ -10,27 +10,24 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 
+import java.lang.ref.WeakReference;
 import java.util.Set;
 import java.util.UUID;
 
 final class Voidworld {
     private static final double X = 0.5, Y = 100, Z = 0.5;
-    private static volatile Object missingOn;
+    private static volatile WeakReference<IntegratedServer> missingOn = new WeakReference<>(null);
     private static boolean held;
 
-    static boolean inside(Minecraft mc) {
-        return mc.level != null && mc.level.dimension().equals(LevelWorld.KEY);
-    }
-
     static boolean missing() {
-        final Object on = missingOn;
+        final IntegratedServer on = missingOn.get();
         return on != null && on == Minecraft.getInstance().getSingleplayerServer();
     }
 
     static boolean enter(Minecraft mc) {
         final IntegratedServer server = mc.getSingleplayerServer();
         final LocalPlayer p = mc.player;
-        if (server == null || p == null || mc.level == null || inside(mc) || missing()) {
+        if (server == null || p == null || mc.level == null || LevelWorld.is(mc.level) || missing()) {
             return false;
         }
         final UUID id = p.getUUID();
@@ -43,8 +40,8 @@ final class Voidworld {
                 return;
             }
             if (target == null) {
-                missingOn = server;
-                mc.execute(() -> LatteDoomClient.chat("this save has no empty world of ours (it was made before the mod had one); "
+                missingOn = new WeakReference<>(server);
+                mc.execute(() -> Latte.chat("this save has no empty world of ours (it was made before the mod had one); "
                     + "DOOM runs where you stand. A new world has it."));
                 return;
             }
@@ -58,7 +55,7 @@ final class Voidworld {
     static void home(Minecraft mc) {
         final IntegratedServer server = mc.getSingleplayerServer();
         final LocalPlayer p = mc.player;
-        if (server == null || p == null || !inside(mc)) {
+        if (server == null || p == null || !LevelWorld.is(mc.level)) {
             return;
         }
         p.setPos(X, Y, Z);
@@ -80,7 +77,7 @@ final class Voidworld {
 
     static void hold(Minecraft mc) {
         final LocalPlayer p = mc.player;
-        if (p == null || !inside(mc) || !p.isAlive()) {
+        if (p == null || !LevelWorld.is(mc.level) || !p.isAlive()) {
             held = false;
             return;
         }
@@ -112,7 +109,7 @@ final class Voidworld {
     static void leave(Minecraft mc) {
         final IntegratedServer server = mc.getSingleplayerServer();
         final LocalPlayer p = mc.player;
-        if (server == null || p == null || !inside(mc)) {
+        if (server == null || p == null || !LevelWorld.is(mc.level)) {
             return;
         }
         final UUID id = p.getUUID();
@@ -130,10 +127,14 @@ final class Voidworld {
             return;
         }
         MarineBlocks.clearing();
+        LevelGrid.clearing();
         server.execute(() -> {
             final long[] gone = LevelBlocks.changedBlocks();
             LevelBlocks.clearNow(server);
-            mc.execute(() -> MarineBlocks.cleared(gone));
+            mc.execute(() -> {
+                MarineBlocks.cleared(gone);
+                LevelGrid.cleared(gone);
+            });
         });
     }
 

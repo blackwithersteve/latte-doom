@@ -387,7 +387,7 @@ int latte_export_names(char *buf, int cap)
 #define PLAYER_STRIDE 32
 #define SKY_STRIDE 24
 
-static int thing_names; // the last name given; names never repeat while the program runs
+static int thing_names;
 
 static int ThinkersReady(void)
 {
@@ -570,7 +570,7 @@ int latte_export_dynamic(int *buf, int cap)
         return need;
     }
     int *p = buf;
-    BuildBrightmaps(); // before any thing asks its id
+    BuildBrightmaps();
     memset(p, 0, DYN_HDR * sizeof(int));
     p[0] = 0x4C544544;
     p[1] = latte_level_epoch;
@@ -756,7 +756,7 @@ int latte_export_dynamic(int *buf, int cap)
         {
             owned |= pl->weaponowned[w] ? 1 << w : 0;
         }
-        p[31] = owned | (pl->pendingweapon & 0xFF) << 16;
+        p[31] = owned | (pl->pendingweapon & 0xFF) << 16 | (pl->armortype & 3) << 24;
         for (int k = 0; k < NUMPSPRITES && k < 2; k++)
         {
             const pspdef_t *ps = &pl->psprites[k];

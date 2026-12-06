@@ -1107,6 +1107,15 @@ void A_BFGSpray(mobj_t *mo)
       if (!linetarget)
         continue;
 
+#ifdef LATTE_LIB
+      // LATTE: a block between the shooter and the thing stops the ray
+      extern fixed_t latte_grid_cover(fixed_t x0, fixed_t y0, fixed_t z0, fixed_t x1, fixed_t y1, fixed_t z1);
+      const mobj_t *const from = P_SubstNullMobj(mo->target);
+      if (latte_grid_cover(from->x, from->y, from->z + (from->height >> 1), linetarget->x, linetarget->y,
+                           linetarget->z + (linetarget->height >> 1)) != INT_MAX)
+        continue;
+#endif
+
       P_SpawnMobj(linetarget->x, linetarget->y,
                   linetarget->z + (linetarget->height>>2), MT_EXTRABFG);
 

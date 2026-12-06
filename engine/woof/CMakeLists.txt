@@ -121,7 +121,7 @@ set(CMAKE_FIND_FRAMEWORK NEVER)
 # Library requirements.
 find_package(SDL3 3.4.0 REQUIRED)
 find_package(OpenAL REQUIRED)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT LATTE_LIB) # LATTE: the library needs no ALSA
     find_package(ALSA REQUIRED)
 endif()
 
@@ -223,7 +223,7 @@ add_subdirectory(textscreen)
 add_subdirectory(third-party)
 add_subdirectory(src)
 add_subdirectory(netlib)
-if(NOT LATTE_LIB) # LATTE: the library has no desktop files, setup tool, man pages or packaging
+if(NOT LATTE_LIB) # LATTE: library only
     add_subdirectory(data)
     add_subdirectory(setup)
     add_subdirectory(man)

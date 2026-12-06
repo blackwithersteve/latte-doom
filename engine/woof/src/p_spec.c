@@ -171,7 +171,7 @@ void P_InitPicAnims (void)
           if (R_CheckTextureNumForName(animdefs[i].startname) == -1)
             continue;
 #ifdef LATTE_LIB
-          // LATTE: a mod's texture of the start's name and no end is no cycle, as ZDoom skips it
+          // LATTE: no end, no cycle, as ZDoom
           if (R_CheckTextureNumForName(animdefs[i].endname) == -1)
             continue;
 #endif
@@ -229,7 +229,7 @@ void P_InitPicAnims (void)
       if (lastanim->numpics < 2)
 #ifdef LATTE_LIB
       {
-        // LATTE: a cycle running backwards (a mod's pictures out of order) stays still, as in ZDoom
+        // LATTE: a backwards cycle stays still, as ZDoom
         I_Printf(VB_WARNING, "bad cycle from %s to %s", animdefs[i].startname, animdefs[i].endname);
         continue;
       }

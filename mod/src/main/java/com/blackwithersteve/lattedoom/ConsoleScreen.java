@@ -60,7 +60,7 @@ final class ConsoleScreen extends Screen {
         }
         GLFW.glfwSetInputMode(Minecraft.getInstance().getWindow().handle(), GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_HIDDEN);
         final boolean glass = ConsoleGlass.arm(g);
-        final WoofEngine e = LatteDoomClient.engine();
+        final WoofEngine e = Woof.engine();
         ConsoleView.draw(g, MarineConsole.CONSOLE, glass, MarineConsole.CONSOLE.ghost(MarineConsole::candidates),
             e != null && e.running() ? e.hudFont() : null);
     }

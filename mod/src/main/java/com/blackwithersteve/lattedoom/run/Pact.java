@@ -12,7 +12,7 @@ public final class Pact {
 
     public enum Key { UP, DOWN, LEFT, RIGHT, ENTER, BACK }
 
-    // id: LATTE_PACT_*; the first of the sprites the WAD has shows it
+    // id: LATTE_PACT_*; shown by the first of its sprites the WAD has
     public record Card(int id, String name, String burden, String gift, String xp, String... sprites) {
     }
 

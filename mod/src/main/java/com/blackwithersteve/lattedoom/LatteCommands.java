@@ -47,20 +47,20 @@ final class LatteCommands {
 
     private static void openPicker() {
         final Minecraft mc = Minecraft.getInstance();
-        final boolean back = mc.gui.screen() instanceof WoofScreen && LatteDoomClient.running();
-        // a task later: the chat screen closes after the command runs
+        final boolean back = mc.gui.screen() instanceof DoomScreen && Woof.running();
+        // after the chat screen closes
         mc.execute(() -> LatteDoomClient.openPicker(back));
     }
 
     private static void wads() {
         final WadLibrary lib = LatteDoomClient.library();
-        LatteDoomClient.chat("the library (" + lib.folders.get(0).getParent() + "):");
+        Latte.chat("the library (" + lib.folders.get(0).getParent() + "):");
         for (WadFile.Kind kind : WadFile.Kind.values()) {
             final List<WadFile> of = lib.of(kind);
             if (of.isEmpty()) {
                 continue;
             }
-            LatteDoomClient.chat(kind == WadFile.Kind.GAME ? "games:" : kind == WadFile.Kind.MOD ? "mods:" : "patches:");
+            Latte.chat(kind == WadFile.Kind.GAME ? "games:" : kind == WadFile.Kind.MOD ? "mods:" : "patches:");
             final StringBuilder along = new StringBuilder();
             for (WadFile f : of) {
                 if (lib.owner(f) != null) {
@@ -88,13 +88,13 @@ final class LatteCommands {
                         }
                     }
                 }
-                LatteDoomClient.chat(line.toString());
+                Latte.chat(line.toString());
             }
             if (!along.isEmpty()) {
-                LatteDoomClient.chat("  resources that come along by themselves: " + along);
+                Latte.chat("  resources that come along by themselves: " + along);
             }
         }
-        LatteDoomClient.chat("/latte play <file> [more files] [woof arguments]  e.g. /latte play id1.wad -warp 5");
+        Latte.chat("/latte play <file> [more files] [woof arguments]  e.g. /latte play id1.wad -warp 5");
     }
 
     private static CompletableFuture<Suggestions> suggestFiles(SuggestionsBuilder builder) {
@@ -114,11 +114,11 @@ final class LatteCommands {
     }
 
     private static void steve() {
-        if (!LatteDoomClient.running() || LatteDoomClient.worldPass() == null) {
-            LatteDoomClient.chat("no engine: /latte start first");
+        if (!Woof.running() || Woof.worldPass() == null) {
+            Latte.chat("no engine: /latte start first");
             return;
         }
-        // a task later: the chat screen closes after the command runs
+        // after the chat screen closes
         Minecraft.getInstance().execute(LatteDoomClient::toSteve);
     }
 

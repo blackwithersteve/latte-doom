@@ -200,7 +200,7 @@ set(WOOF_SOURCES
 
 # Standard target definition
 if(LATTE_LIB)
-    # LATTE: the engine as a shared library for the JVM host; the SDL platform
+    # LATTE: the engine as a shared library
     # files give way to engine/latte/*.c, the target keeps its name so every
     # setting below applies unchanged
     list(REMOVE_ITEM WOOF_SOURCES i_video.c i_input.c i_timer.c i_main.c i_exit.c)
@@ -210,9 +210,10 @@ if(LATTE_LIB)
         "${LATTE_DIR}/i_timer_latte.c" "${LATTE_DIR}/i_exit_latte.c"
         "${LATTE_DIR}/latte_api.c" "${LATTE_DIR}/latte_api.h" "${LATTE_DIR}/latte_export.c"
         "${LATTE_DIR}/latte_host.c" # LATTE: the host's hooks
+        "${LATTE_DIR}/latte_blocks.c" # LATTE: Minecraft's blocks
         "${LATTE_DIR}/latte_console.c" # LATTE: the console
-        "${LATTE_DIR}/latte_demobar.c" # LATTE: the bar over a demo DEMOS plays
-        "${LATTE_DIR}/latte_replay.c" # LATTE: Latte replays, the marine's aim kept
+        "${LATTE_DIR}/latte_demobar.c" # LATTE: the demo bar
+        "${LATTE_DIR}/latte_replay.c" # LATTE: Latte replays
         "${LATTE_DIR}/latte_run.c") # LATTE: Steve's run, the tally
     add_library(woof SHARED ${WOOF_SOURCES})
     set_target_properties(woof PROPERTIES OUTPUT_NAME latte_doom PREFIX "")

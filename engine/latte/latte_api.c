@@ -301,6 +301,8 @@ int latte_get(int what)
             extern int latte_replay_drive(void);
             return latte_replay_steve_playing() && latte_replay_drive();
         }
+        case LATTE_REPLAY_LOST: { extern int latte_replay_lost(void); return latte_replay_lost(); }
+        case LATTE_REPLAY_CHECKED: { extern int latte_replay_checked(void); return latte_replay_checked(); }
         case LATTE_ENGINE_DEAD: return engine_dead;
         case LATTE_ASPECT_CORRECT: return correct_aspect_ratio;
         case LATTE_SHOW_CURSOR: { extern int latte_cursor_wish; return latte_cursor_wish; }

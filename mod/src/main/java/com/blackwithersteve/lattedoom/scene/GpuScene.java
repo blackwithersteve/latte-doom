@@ -61,7 +61,7 @@ public final class GpuScene {
             }
         }
         final int painted = draws.size();
-        for (int i = scene.paint.size() - 1; i >= 0; i--) { // far to near: the nearer shows
+        for (int i = scene.paint.size() - 1; i >= 0; i--) {
             first = p.put(draws, scene.paint.get(i), first, SceneBuffer.PAINT);
         }
         final int paintEnd = draws.size();

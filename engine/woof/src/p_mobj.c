@@ -51,7 +51,7 @@
 
 boolean direct_vertical_aiming, default_direct_vertical_aiming;
 int max_pitch_angle = 32 * ANG1, default_max_pitch_angle;
-int latte_max_pitch; // LATTE: degrees the host lets free look reach, 0 = Woof's own setting
+int latte_max_pitch; // LATTE: degrees the host lets free look reach, 0: Woof's
 
 void P_UpdateDirectVerticalAiming(void)
 {
@@ -240,7 +240,7 @@ void P_XYMovement (mobj_t* mo)
     {
       fixed_t ptryx, ptryy;
 #ifdef LATTE_LIB
-      // LATTE: Steve's body walks in equal steps of 8 units or less, under its radius
+      // LATTE: Steve's body in equal steps of 8 units or less
       const int latte_parts = latte_host_steps(mo, xmove, ymove);
       if (latte_parts)
 	{
@@ -278,7 +278,7 @@ void P_XYMovement (mobj_t* mo)
 	{
 	  // blocked move
 #ifdef LATTE_LIB
-	  // LATTE: a step the host asked for was refused: the marine stays, no slide (the host's clip slides)
+	  // LATTE: a step the host asked for was refused: no slide
 	  extern mobj_t *latte_host_mo;
 	  extern void latte_host_refused(mobj_t *mo);
 	  if (mo == latte_host_mo)
@@ -359,7 +359,7 @@ void P_XYMovement (mobj_t* mo)
 
 #ifdef LATTE_LIB
   {
-    // LATTE: the host's move carries no momentum into friction or the next tic
+    // LATTE: the host's move carries no momentum
     extern mobj_t *latte_host_mo;
     if (mo == latte_host_mo)
       {
@@ -829,7 +829,7 @@ void P_MobjThinker (mobj_t* mobj)
   // (we use pointer reference counting now)
 
 #ifdef LATTE_LIB
-  // LATTE: at the player's own place in the thinker list the host's spot becomes the player's momentum
+  // LATTE: at the player's own place in the thinker list, the host's spot as momentum
   extern void latte_host_begin(mobj_t *mobj);
   latte_host_begin(mobj);
 #endif
@@ -844,7 +844,7 @@ void P_MobjThinker (mobj_t* mobj)
     }
 
 #ifdef LATTE_LIB
-  // LATTE: DOOM's pushes move the host's player as they move a marine
+  // LATTE: DOOM's pushes move the host's player
   extern boolean latte_host_push(mobj_t *mobj);
   if (latte_host_push(mobj))
     {
@@ -855,7 +855,7 @@ void P_MobjThinker (mobj_t* mobj)
 #endif
 
 #ifdef LATTE_LIB
-  // LATTE: the host's height above the floor, as P_ZMovement's own momz
+  // LATTE: the host's height above the floor, as momz
   extern void latte_host_z(mobj_t *mobj);
   latte_host_z(mobj);
 #endif
@@ -883,7 +883,7 @@ void P_MobjThinker (mobj_t* mobj)
       }
 
 #ifdef LATTE_LIB
-  // LATTE: the host's move is done: no gravity into the next tic, the answer for the host
+  // LATTE: the host's move is done: no gravity
   extern void latte_host_end(mobj_t *mobj);
   latte_host_end(mobj);
 #endif
@@ -891,6 +891,9 @@ void P_MobjThinker (mobj_t* mobj)
   if (mbf21)
   {
     sector_t* sector = mobj->subsector->sector;
+#ifdef LATTE_LIB
+    extern boolean latte_grid_above(const mobj_t *mo);
+#endif
 
     if (
       sector->special & KILL_MONSTERS_MASK &&
@@ -898,6 +901,9 @@ void P_MobjThinker (mobj_t* mobj)
       mobj->player == NULL &&
       mobj->flags & MF_SHOOTABLE &&
       !(mobj->flags & MF_FLOAT)
+#ifdef LATTE_LIB
+      && !latte_grid_above(mobj) // LATTE: not on the level's blocks over that floor
+#endif
     )
     {
       P_DamageMobj(mobj, NULL, NULL, 10000);

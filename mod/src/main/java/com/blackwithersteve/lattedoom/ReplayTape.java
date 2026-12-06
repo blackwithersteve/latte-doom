@@ -51,9 +51,9 @@ public final class ReplayTape {
     private static final ByteArrayOutputStream changes = new ByteArrayOutputStream();
 
     static void record(Minecraft mc) {
-        final WoofEngine eng = LatteDoomClient.engine();
+        final WoofEngine eng = Woof.engine();
         final LocalPlayer p = mc.player;
-        if (eng == null || !eng.running() || p == null || mc.level == null || !Voidworld.inside(mc)
+        if (eng == null || !eng.running() || p == null || mc.level == null || !LevelWorld.is(mc.level)
             || eng.nativeApi().get(WoofNative.REPLAY_RECORDING) == 0) {
             recording = null;
             changes.reset();
@@ -248,7 +248,7 @@ public final class ReplayTape {
                 }
             }
         } catch (RuntimeException e) {
-            LatteDoomClient.LOG.warn("the replay's Minecraft half ends early: {}", e.toString());
+            Latte.LOG.warn("the replay's Minecraft half ends early: {}", e.toString());
         }
     }
 
@@ -321,7 +321,7 @@ public final class ReplayTape {
 
     private static void prime(Minecraft mc) {
         primed = true;
-        final WoofEngine eng = LatteDoomClient.engine();
+        final WoofEngine eng = Woof.engine();
         if (eng != null) {
             try {
                 scan(mc, eng, (pos, state) -> {

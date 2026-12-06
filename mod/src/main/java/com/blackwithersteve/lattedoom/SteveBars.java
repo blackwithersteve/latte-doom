@@ -8,8 +8,11 @@ import net.minecraft.util.Util;
 import net.minecraft.world.level.GameType;
 
 public final class SteveBars {
+    private static final int GREEN = 0xFF60FF60, BLUE = 0xFF60A0FF;
     private static boolean shownDoom;
     private static long shownAt;
+    private static int shownHealth;
+    private static boolean rose;
 
     public static boolean reseed() {
         final boolean doom = snap() != null;
@@ -24,14 +27,24 @@ public final class SteveBars {
         if (!SteveHud.active()) {
             return null;
         }
-        final WoofEngine e = LatteDoomClient.engine();
+        final WoofEngine e = Woof.engine();
         final Snapshot s = e == null ? null : e.snapshot();
         return s == null || s.demoPlayback ? null : s;
     }
 
     public static float health(float minecraft) {
         final Snapshot s = snap();
-        return s == null ? minecraft : DoomBars.health(s.playerHealth(s.displayPlayer));
+        if (s == null) {
+            return minecraft;
+        }
+        final int health = DoomBars.health(s.playerHealth(s.displayPlayer));
+        rose = health > shownHealth;
+        shownHealth = health;
+        return health;
+    }
+
+    public static boolean doom() {
+        return snap() != null;
     }
 
     public static float absorption(float minecraft) {
@@ -43,9 +56,14 @@ public final class SteveBars {
         return snap() == null ? minecraft : DoomBars.MAX_HEALTH;
     }
 
-    public static int armour(int minecraft) {
+    public static int armourHalves() {
         final Snapshot s = snap();
-        return s == null ? minecraft : DoomBars.armour(s.playerArmor(s.displayPlayer));
+        return s == null ? 0 : DoomBars.armour(s.playerArmor(s.displayPlayer));
+    }
+
+    public static int armourTint() {
+        final Snapshot s = snap();
+        return s != null && s.playerArmorType(s.displayPlayer) >= 2 ? BLUE : GREEN;
     }
 
     public static String armourCount() {
@@ -56,7 +74,7 @@ public final class SteveBars {
 
     public static int blink(int minecraft) {
         final Snapshot s = snap();
-        return s == null ? minecraft : DoomBars.blink(s.playerDamageCount(s.displayPlayer), s.playerBonusCount(s.displayPlayer));
+        return s == null ? minecraft : rose ? 10 : DoomBars.blink(s.playerDamageCount(s.displayPlayer), s.playerBonusCount(s.displayPlayer));
     }
 
     public static boolean canHurt(boolean minecraft) {

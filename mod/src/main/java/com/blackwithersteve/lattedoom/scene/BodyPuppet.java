@@ -3,9 +3,9 @@ package com.blackwithersteve.lattedoom.scene;
 import java.util.UUID;
 
 public final class BodyPuppet {
-    // client ticks the mark outlives the drive: the server may handle the last spots after a switch
+    // client ticks: the server may handle the last spots after a switch
     public static final int LINGER = 10;
-    // integrated server ticks too: a server stalled by a save handles them later still
+    // integrated server ticks too, for a server stalled by a save
     static final int SERVER_TICKS = 2;
     private static volatile UUID body;
     // client thread

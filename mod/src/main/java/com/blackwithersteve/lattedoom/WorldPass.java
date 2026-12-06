@@ -249,7 +249,7 @@ final class WorldPass implements AutoCloseable {
             encoder.copyTextureToTexture(live.world.getColorTexture(), frozenIndex.texture(), 0, 0, 0, 0, 0, w, h);
             return true;
         } catch (RuntimeException e) {
-            LatteDoomClient.LOG.error("keeping the picture for the melt failed; the old view melts without it", e);
+            Latte.LOG.error("keeping the picture for the melt failed; the old view melts without it", e);
             return false;
         }
     }
@@ -301,7 +301,7 @@ final class WorldPass implements AutoCloseable {
             return true;
         } catch (RuntimeException | LinkageError e) {
             mergeFailure = e.toString();
-            LatteDoomClient.LOG.error("the marine's view of the world failed; the DOOM screen goes back to its own picture", e);
+            Latte.LOG.error("the marine's view of the world failed; the DOOM screen goes back to its own picture", e);
             return false;
         }
     }
@@ -382,7 +382,7 @@ final class WorldPass implements AutoCloseable {
             return true;
         } catch (RuntimeException | LinkageError e) {
             inWorldFailure = e.toString();
-            LatteDoomClient.LOG.error("drawing inside Minecraft's picture failed; the Steve test goes back to a picture over it", e);
+            Latte.LOG.error("drawing inside Minecraft's picture failed; the Steve test goes back to a picture over it", e);
             return false;
         }
     }
@@ -435,7 +435,7 @@ final class WorldPass implements AutoCloseable {
             return true;
         } catch (RuntimeException | LinkageError e) {
             failure = e.toString();
-            LatteDoomClient.LOG.error("the world pass failed; Woof's own view takes over", e);
+            Latte.LOG.error("the world pass failed; Woof's own view takes over", e);
             return false;
         }
     }
@@ -539,7 +539,7 @@ final class WorldPass implements AutoCloseable {
             lightBuffer = device.createBuffer(() -> "latte-doom lights", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, lightBlock.capacity());
         }
         encoder.writeToBuffer(lightBuffer.slice(), lightBlock);
-        shadowMap(device, encoder, level, snap, frac, view, shadowed ? reach : 0);
+        shadowMap(device, encoder, level, snap, frac, shadowed ? reach : 0);
         final long t3 = System.nanoTime();
         final GpuBufferSlice[] drawUniforms = new GpuBufferSlice[draws.size()];
         final Texture[] drawArt = new Texture[draws.size()], drawTable = new Texture[draws.size()];
@@ -998,8 +998,7 @@ final class WorldPass implements AutoCloseable {
         }
     }
 
-    private void shadowMap(GpuDevice device, CommandEncoder encoder, WoofEngine.Scene level, Snapshot snap, int frac, View view,
-                           float reachScale) {
+    private void shadowMap(GpuDevice device, CommandEncoder encoder, WoofEngine.Scene level, Snapshot snap, int frac, float reachScale) {
         if (shadowMaps[0] == null) {
             for (int i = 0; i < LightShadows.LAYERS; i++) {
                 shadowMaps[i] = Texture.create(device, "latte-doom the lights' shadows " + i, DRAWN, GpuFormat.RGBA32_FLOAT, LightShadows.ANGLES,
@@ -1013,7 +1012,7 @@ final class WorldPass implements AutoCloseable {
         if (lightShadows == null || lightShadows.level() != level.level()) {
             lightShadows = new LightShadows(level.level());
         }
-        final int rows = lightShadows.collect(lightCollector, view, snap, frac, reachScale, LightShadows.blocks);
+        final int rows = lightShadows.collect(lightCollector, snap, frac, reachScale, LightShadows.blocks);
         encoder.writeToTexture(shadowSegments.texture(), lightShadows.bytes(), 0, 0, 0, 0, LightShadows.WIDTH, rows);
         fullScreen(device, encoder);
         RenderPassDescriptor maps = RenderPassDescriptor.create(() -> "latte-doom the lights' shadows")
@@ -1109,7 +1108,7 @@ final class WorldPass implements AutoCloseable {
             }
         } catch (RuntimeException | LinkageError e) {
             relightFailure = e.toString();
-            LatteDoomClient.LOG.error("Minecraft's picture in DOOM's light failed; it keeps Minecraft's own", e);
+            Latte.LOG.error("Minecraft's picture in DOOM's light failed; it keeps Minecraft's own", e);
             return false;
         }
         if (!hand && bloom > 0 && LightCollector.glows.length > 0 && glowFailure == null) {
@@ -1117,7 +1116,7 @@ final class WorldPass implements AutoCloseable {
                 lightGlows(main);
             } catch (RuntimeException | LinkageError e) {
                 glowFailure = e.toString();
-                LatteDoomClient.LOG.error("Minecraft's light blocks' glow failed; they go without it", e);
+                Latte.LOG.error("Minecraft's light blocks' glow failed; they go without it", e);
             }
         }
         return true;

@@ -22,10 +22,10 @@ final class SteveFight {
     }
 
     static boolean preAttack(Minecraft mc, LocalPlayer p, int clicks) {
-        final WoofEngine eng = LatteDoomClient.engine();
-        final FreeCamera.Anchor a = SteveMode.anchor();
+        final WoofEngine eng = Woof.engine();
+        final FreeCamera.Anchor a = Steve.anchor();
         final IntegratedServer server = mc.getSingleplayerServer();
-        if (clicks <= 0 || !SteveMode.on() || eng == null || !eng.running() || a == null || server == null || p.isSpectator()
+        if (clicks <= 0 || !Steve.on() || eng == null || !eng.running() || a == null || server == null || p.isSpectator()
             || p.isUsingItem()) {
             return false;
         }
@@ -49,7 +49,7 @@ final class SteveFight {
             }
             final int damage = SteveStrike.swing(sp, kind, wx, wy, wz).doom();
             mc.execute(() -> {
-                if (damage > 0 && SteveMode.on() && eng == LatteDoomClient.engine() && eng.running()) {
+                if (damage > 0 && Steve.on() && eng == Woof.engine() && eng.running()) {
                     eng.nativeApi().postHostStrike(damage, range, angle, pitch, eyeAbove);
                 }
             });

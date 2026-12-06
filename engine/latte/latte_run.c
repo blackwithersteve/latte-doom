@@ -176,8 +176,10 @@ int latte_pact_heal(const player_t *player, int amount)
 
 int latte_pact_hurt(const player_t *player, int damage)
 {
-    return pact_now == LATTE_PACT_GLASS && player == &players[consoleplayer] && damage > 0 && damage < 1000 ? damage + damage / 2
-                                                                                                            : damage;
+    extern int latte_host_raw;
+    return pact_now == LATTE_PACT_GLASS && player == &players[consoleplayer] && damage > 0 && damage < 1000 && !latte_host_raw
+               ? damage + damage / 2
+               : damage;
 }
 
 void latte_pact_killed(mobj_t *target)

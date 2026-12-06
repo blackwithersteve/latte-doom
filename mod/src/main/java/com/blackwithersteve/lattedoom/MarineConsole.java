@@ -144,7 +144,7 @@ public final class MarineConsole {
     }
 
     private static void sound(boolean open) {
-        final WoofEngine e = LatteDoomClient.engine();
+        final WoofEngine e = Woof.engine();
         if (e != null && e.running()) {
             e.menuSound(open);
         }
@@ -152,7 +152,7 @@ public final class MarineConsole {
 
     public static void frame() {
         CONSOLE.advance(System.nanoTime());
-        final WoofEngine e = LatteDoomClient.engine();
+        final WoofEngine e = Woof.engine();
         away(e);
         final boolean down = CONSOLE.active() && e != null && e.running();
         if (down != downSent && e != null && e.running()) {
@@ -187,7 +187,7 @@ public final class MarineConsole {
     }
 
     private static void feed() {
-        final WoofEngine e = LatteDoomClient.engine();
+        final WoofEngine e = Woof.engine();
         if (e != woofOf) {
             woofOf = e;
             woofSerial = 0;
@@ -323,7 +323,7 @@ public final class MarineConsole {
             }
             return;
         }
-        final WoofEngine e = LatteDoomClient.engine();
+        final WoofEngine e = Woof.engine();
         if (e == null || !e.running()) {
             echo(s);
             CONSOLE.add(0, Console.Kind.WARNING, "Woof isn't running.", null);
@@ -354,7 +354,7 @@ public final class MarineConsole {
             return out;
         }
         out.addAll(LATTE_WORDS);
-        final WoofEngine e = LatteDoomClient.engine();
+        final WoofEngine e = Woof.engine();
         if (e != null && e.running()) {
             for (String n : e.consoleNames()) {
                 out.add(n.substring(1));

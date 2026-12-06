@@ -7,10 +7,7 @@ import com.blackwithersteve.lattedoom.engine.WoofNative;
 import com.blackwithersteve.lattedoom.picker.Demos;
 import com.blackwithersteve.lattedoom.picker.Picker;
 import com.blackwithersteve.lattedoom.picker.Record;
-import com.blackwithersteve.lattedoom.scene.BlockRule;
 import com.blackwithersteve.lattedoom.scene.BodyPuppet;
-import com.blackwithersteve.lattedoom.scene.GpuScene;
-import com.blackwithersteve.lattedoom.scene.SceneBuilder;
 import com.blackwithersteve.lattedoom.wads.DemoFile;
 import com.blackwithersteve.lattedoom.wads.WadFile;
 import com.blackwithersteve.lattedoom.wads.WadLibrary;
@@ -32,13 +29,10 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.resources.Identifier;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import org.lwjgl.glfw.GLFW;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -48,11 +42,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class LatteDoomClient implements ClientModInitializer {
-    static final Logger LOG = LoggerFactory.getLogger("latte-doom");
-    private static WoofEngine engine;
-    private static WorldPass worldPass;
     private static int life;
-    private static boolean endReported;
+    private static boolean endReported, lostReported;
     private record FromDemos(String key, String from, String name, boolean recording, boolean file, boolean latte, long since) {
         FromDemos(String key, String from, String name, boolean recording, boolean file, boolean latte) {
             this(key, from, name, recording, file, latte, System.currentTimeMillis());
@@ -74,31 +65,21 @@ public final class LatteDoomClient implements ClientModInitializer {
     }
 
     private static FromDemos fromDemos;
-    // Minecraft clicks a mapping on each key repeat: one switch per press
+    // a mapping clicks on every key repeat: one switch per press
     private static boolean switchLatched, consoleLatched;
     private static int screenWanted;
     private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("lattedoom", "lattedoom"));
     private static KeyMapping pickerKey, pickerDoomKey, useKey, switchKey, consoleKey;
 
-    public static WoofEngine engine() {
-        return engine;
-    }
-
-    static WorldPass worldPass() {
-        return worldPass;
-    }
-
     public static void relightHand() {
         SteveMode.relight(true);
-    }
-
-    static boolean running() {
-        return engine != null && engine.running();
     }
 
     @Override
     public void onInitializeClient() {
         SteveGuard.init();
+        SteveVitals.listen();
+        LevelGrid.listen();
         pickerKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lattedoom.picker", GLFW.GLFW_KEY_M, CATEGORY));
         pickerDoomKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lattedoom.picker_doom", GLFW.GLFW_KEY_HOME, CATEGORY));
         useKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lattedoom.use", GLFW.GLFW_KEY_R, CATEGORY));
@@ -110,7 +91,7 @@ public final class LatteDoomClient implements ClientModInitializer {
         LatteCommands.register();
         HudElementRegistry.addFirst(Identifier.fromNamespaceAndPath("lattedoom", "steve_mode"), (g, delta) -> SteveMode.draw(g));
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("lattedoom", "melt"), (g, delta) -> {
-            if (!(Minecraft.getInstance().gui.screen() instanceof WoofScreen)) {
+            if (!(Minecraft.getInstance().gui.screen() instanceof DoomScreen)) {
                 MeltLayer.draw(g);
             }
         });
@@ -157,15 +138,16 @@ public final class LatteDoomClient implements ClientModInitializer {
         LevelRenderEvents.COLLECT_SUBMITS.register(SteveMine::cracks);
         LevelRenderEvents.END_MAIN.register(ctx -> SteveMode.relight(false));
         LevelRenderEvents.END_MAIN.register(ctx -> {
-            if (engine != null && !(Minecraft.getInstance().gui.screen() instanceof WoofScreen)) {
-                engine.presented(!SteveHud.screen(), null);
+            final WoofEngine e = Woof.engine();
+            if (e != null && !(Minecraft.getInstance().gui.screen() instanceof DoomScreen)) {
+                e.presented(!SteveHud.screen(), null);
             }
         });
         ServerLifecycleEvents.SERVER_STARTED.register(LevelBlocks::load);
         ServerLifecycleEvents.SERVER_STOPPING.register(LevelWorld::stopping);
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> LevelWorld.sendBack(server, handler.player));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
-            if (engine != null) {
+            if (Woof.engine() != null) {
                 stop();
             }
         }));
@@ -208,37 +190,45 @@ public final class LatteDoomClient implements ClientModInitializer {
         SteveMode.pinForMarine(client);
         SteveMode.tick(client, new SteveMove.LocalPlayerKeys(client.options.keyAttack.isDown(), useKey.isDown()));
         final var server = client.getSingleplayerServer();
-        BodyPuppet.tick(client.player == null ? null : client.player.getUUID(), client.player != null && SteveMode.pinned() && !SteveMode.on(),
+        BodyPuppet.tick(client.player == null ? null : client.player.getUUID(), client.player != null && Steve.pinned() && !Steve.on(),
             server == null ? -1 : server.getTickCount());
         MarineBlocks.tick(client);
+        LevelGrid.tick(client);
         DoomSolid.update();
         SteveMenuScreen.tick(client);
-        followHardware();
+        Woof.followHardware();
         SteveHud.tick(client);
         DemoBar.tick();
         ReplayView.tick(client);
         ReplayTape.record(client);
-        if (!SteveMode.pinned()) {
+        if (!Steve.pinned()) {
             Voidworld.hold(client);
         } else {
             Voidworld.release();
         }
-        if (screenWanted > 0 && ((Voidworld.inside(client) && client.gui.screen() == null) || Voidworld.missing() || ++screenWanted > 200)) {
+        if (screenWanted > 0 && ((LevelWorld.is(client.level) && client.gui.screen() == null) || Voidworld.missing() || ++screenWanted > 200)) {
             screenWanted = 0;
-            if (running() && !SteveMode.on()) {
+            if (Woof.running() && !Steve.on()) {
                 openScreen();
             }
         }
-        if (running()) {
-            engine.nativeApi().setFocus((client.gui.screen() instanceof WoofScreen || SteveMode.on()) && client.isWindowActive());
+        final WoofEngine engine = Woof.engine();
+        if (Woof.running()) {
+            engine.nativeApi().setFocus((client.gui.screen() instanceof DoomScreen || Steve.on()) && client.isWindowActive());
             engine.nativeApi().setMasterGain(client.options.getSoundSourceVolume(SoundSource.MASTER));
             videoMirror.tick(engine.video(), WINDOW, engine.nativeApi()::setHostVideo);
         }
+        if (engine != null && !lostReported && engine.replayLost() != 0) {
+            lostReported = true;
+            final int tic = engine.replayLost() - 1;
+            Latte.LOG.warn("the replay {} left its recording at {}:{} (tic {})", fromDemos == null ? "" : fromDemos.name(),
+                tic / DemoFile.TICRATE / 60, String.format("%02d", tic / DemoFile.TICRATE % 60), tic);
+        }
         if (engine != null && !engine.running() && !endReported) {
             endReported = true;
-            final boolean onDoom = client.gui.screen() instanceof WoofScreen || client.gui.screen() instanceof SteveMenuScreen;
+            final boolean onDoom = client.gui.screen() instanceof DoomScreen || client.gui.screen() instanceof SteveMenuScreen;
             if (engine.endCode() != 1) {
-                chat("Woof ended: " + engine.endMessage());
+                Latte.chat("Woof ended: " + engine.endMessage());
             } else if (onDoom) {
                 client.gui.setScreen(null);
             }
@@ -282,19 +272,6 @@ public final class LatteDoomClient implements ClientModInitializer {
             }
         };
 
-    static void chat(String s) {
-        if (Launch.quiet()) {
-            LOG.info("[quiet] {}", s);
-            return;
-        }
-        final Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null) {
-            mc.player.sendSystemMessage(Component.literal(s));
-        } else {
-            System.out.println("[latte-doom] " + s);
-        }
-    }
-
     public static void start(List<String> more) {
         boot(null, more, false, null);
     }
@@ -302,24 +279,19 @@ public final class LatteDoomClient implements ClientModInitializer {
     private static void boot(WadLibrary.Plan plan, List<String> more, boolean replace, FromDemos watch) {
         final Minecraft mc = Minecraft.getInstance();
         mc.execute(() -> {
-            if (running() && !replace) {
-                chat("Woof is already running; /latte screen shows it, /latte stop ends it, /latte play <files> plays something else");
+            if (Woof.running() && !replace) {
+                Latte.chat("Woof is already running; /latte screen shows it, /latte stop ends it, /latte play <files> plays something else");
                 return;
             }
             try {
-                if (engine != null) {
+                if (Woof.engine() != null) {
                     SteveMode.forget();
                     SteveMode.newEngine();
                     Voidworld.clearLevel(mc);
-                    if (mc.gui.screen() instanceof WoofScreen) {
+                    if (mc.gui.screen() instanceof DoomScreen) {
                         mc.gui.setScreen(null);
                     }
-                    if (worldPass != null) {
-                        worldPass.close();
-                        worldPass = null;
-                    }
-                    engine.stop();
-                    engine = null;
+                    Woof.end().stop();
                 }
                 final Path natives = Natives.unpack();
                 Natives.sweep(natives);
@@ -334,7 +306,7 @@ public final class LatteDoomClient implements ClientModInitializer {
                     launch = launch.withExtra(DemoFile.forDemo(launch.extra));
                 }
                 if (launch.iwad == null) {
-                    chat("no IWAD: set iwad= in config/latte-doom/launch.txt");
+                    Latte.chat("no IWAD: set iwad= in config/latte-doom/launch.txt");
                     return;
                 }
                 final Path pk3 = launch.baseDir.resolve("woof.pk3");
@@ -348,29 +320,28 @@ public final class LatteDoomClient implements ClientModInitializer {
                 final var window = mc.getWindow();
                 videoMirror = new VideoMirror();
                 videoMirror.start(WINDOW, e.nativeApi()::setHostVideo);
-                final int rc = e.init(launch.args(args), launch.baseDir, window.getWidth(), window.getHeight());
+                final int maxPitch = launch.maxPitch;
+                final int rc = e.init(launch.args(args), launch.baseDir, window.getWidth(), window.getHeight(), n -> {
+                    n.setMaxPitch(maxPitch);
+                    loadReplay(n, more);
+                    if (watch != null && watch.recording() && watch.latte()) {
+                        n.replayRecord(true);
+                    }
+                });
                 if (rc != 0) {
-                    chat("Woof failed to start (" + rc + "): " + e.endMessage() + " " + e.nativeApi().lastError());
+                    Latte.chat("Woof failed to start (" + rc + "): " + e.endMessage() + " " + e.nativeApi().lastError());
                     e.stop();
                     return;
-                }
-                e.nativeApi().setMaxPitch(launch.maxPitch);
-                loadReplay(e, more);
-                if (watch != null && watch.recording() && watch.latte()) {
-                    e.nativeApi().replayRecord(true);
                 }
                 if (watch != null && !watch.recording()) {
                     DemoBar.start(e, watch.name(), watch.file());
                 }
-                engine = e;
+                Woof.started(e, launch.view);
                 fromDemos = watch;
                 MarineChat.CHEATS.reset();
-                worldPass = new WorldPass(e);
-                endReported = false;
-                startView = launch.view;
-                viewChosen = false;
+                endReported = lostReported = false;
                 e.start();
-                chat("Woof running: " + (watch == null ? "" : (watch.recording() ? "recording " : "the demo ") + watch.name() + ", ")
+                Latte.chat("Woof running: " + (watch == null ? "" : (watch.recording() ? "recording " : "the demo ") + watch.name() + ", ")
                     + (plan != null ? plan.summary()
                     : launch.iwad.getFileName() + (launch.pwads.isEmpty() ? "" : " + " + launch.pwads.size() + " PWAD(s)")));
                 if (Voidworld.enter(mc)) {
@@ -379,9 +350,9 @@ public final class LatteDoomClient implements ClientModInitializer {
                     openScreen();
                 }
             } catch (IOException ex) {
-                chat("Woof start failed: " + ex.getMessage());
+                Latte.chat("Woof start failed: " + ex.getMessage());
             } catch (RuntimeException ex) {
-                chat("Woof start failed: " + ex);
+                Latte.chat("Woof start failed: " + ex);
                 ex.printStackTrace();
             }
         });
@@ -412,14 +383,14 @@ public final class LatteDoomClient implements ClientModInitializer {
             String wish = text.trim();
             if (wish.isEmpty()) {
                 if (!Files.exists(last)) {
-                    chat("nothing played yet: /latte play <file>, /latte wads lists them");
+                    Latte.chat("nothing played yet: /latte play <file>, /latte wads lists them");
                     return;
                 }
                 wish = Files.readString(last).trim();
             }
             play(Wish.parse(wish));
         } catch (IOException e) {
-            chat("cannot play that: " + e.getMessage());
+            Latte.chat("cannot play that: " + e.getMessage());
         }
     }
 
@@ -428,20 +399,21 @@ public final class LatteDoomClient implements ClientModInitializer {
             final Launch launch = Launch.read();
             final WadLibrary.Plan plan = library().plan(wish.names(), launch.iwad);
             if (plan.problem() != null) {
-                chat("cannot play that: " + plan.problem());
+                Latte.chat("cannot play that: " + plan.problem());
                 return;
             }
             for (String note : plan.notes()) {
-                chat("  " + note);
+                Latte.chat("  " + note);
             }
             Files.writeString(launch.baseDir.resolve("last-play.txt"), wish.text());
             boot(plan, new ArrayList<>(wish.args()), true, null);
         } catch (IOException e) {
-            chat("cannot play that: " + e.getMessage());
+            Latte.chat("cannot play that: " + e.getMessage());
         }
     }
 
     static boolean switchKey(KeyEvent event) {
+        final WoofEngine engine = Woof.engine();
         final Snapshot s = engine == null ? null : engine.snapshot();
         if (switchKey == null || !switchKey.matches(event) || (s != null && s.menuActive)) {
             return false;
@@ -483,33 +455,34 @@ public final class LatteDoomClient implements ClientModInitializer {
     }
 
     static String steveRefusal() {
-        if (!running() || worldPass == null) {
+        if (!Woof.running() || Woof.worldPass() == null) {
             return "Woof isn't running.";
         }
-        if (SteveMode.on()) {
+        if (Steve.on()) {
             return "Already Steve.";
         }
-        final String why = SteveMode.refusal(engine);
+        final String why = SteveMode.refusal(Woof.engine());
         return why == null ? null : "No Steve: " + why + ".";
     }
 
     static String marineRefusal() {
-        if (!running()) {
+        if (!Woof.running()) {
             return "Woof isn't running.";
         }
-        return Minecraft.getInstance().gui.screen() instanceof WoofScreen ? "Already the marine." : null;
+        return Minecraft.getInstance().gui.screen() instanceof DoomScreen ? "Already the marine." : null;
     }
 
     static final String IN_BLOCK_LINE = "Steve can't stand inside a block";
 
     static void toSteve() {
-        if (!running() || worldPass == null) {
+        if (!Woof.running() || Woof.worldPass() == null) {
             return;
         }
+        final WoofEngine engine = Woof.engine();
         final String why = SteveMode.enter(engine);
         if (SteveMode.IN_BLOCK.equals(why)) {
             engine.nativeApi().toggleMessage(IN_BLOCK_LINE);
-            chat("no Steve: " + why);
+            Latte.chat("no Steve: " + why);
             return;
         }
         if (why != null) {
@@ -518,42 +491,43 @@ public final class LatteDoomClient implements ClientModInitializer {
         }
         final Minecraft mc = Minecraft.getInstance();
         MeltLayer.begin();
-        if (mc.gui.screen() instanceof WoofScreen) {
+        if (mc.gui.screen() instanceof DoomScreen) {
             mc.gui.setScreen(null);
         }
     }
 
     static void toMarine() {
-        if (!running()) {
+        if (!Woof.running()) {
             return;
         }
         final Minecraft mc = Minecraft.getInstance();
-        if (!SteveMode.on() && !SteveMode.pinned() && !(mc.gui.screen() instanceof WoofScreen) && Voidworld.enter(mc)) {
+        if (!Steve.on() && !Steve.pinned() && !(mc.gui.screen() instanceof DoomScreen) && Voidworld.enter(mc)) {
             screenWanted = 1;
             return;
         }
-        if (mc.gui.screen() instanceof WoofScreen && !SteveMode.on()) {
+        if (mc.gui.screen() instanceof DoomScreen && !Steve.on()) {
             return;
         }
         MeltLayer.begin();
-        if (SteveMode.on()) {
+        if (Steve.on()) {
             SteveMode.leave();
-        } else if (!SteveMode.pinned()) {
+        } else if (!Steve.pinned()) {
             Voidworld.home(mc);
         }
-        if (mc.gui.screen() instanceof WoofScreen) {
+        if (mc.gui.screen() instanceof DoomScreen) {
             return;
         }
-        mc.gui.setScreen(new WoofScreen(engine));
+        mc.gui.setScreen(new WoofScreen(Woof.engine()));
     }
 
     public static void openScreen() {
         final Minecraft mc = Minecraft.getInstance();
-        if (engine == null) {
-            chat("no engine: /latte start first");
+        if (Woof.engine() == null) {
+            Latte.chat("no engine: /latte start first");
             return;
         }
         mc.execute(() -> {
+            final WoofEngine engine = Woof.engine();
             if (engine != null) {
                 mc.gui.setScreen(new WoofScreen(engine));
             }
@@ -576,13 +550,13 @@ public final class LatteDoomClient implements ClientModInitializer {
             }
             mc.gui.setScreen(new PickerScreen(picker, backToDoom));
         } catch (IOException | RuntimeException e) {
-            LOG.error("the WAD picker failed to open", e);
-            chat("the WAD picker failed to open: " + e);
+            Latte.LOG.error("the WAD picker failed to open", e);
+            Latte.chat("the WAD picker failed to open: " + e);
         }
     }
 
     static void pickerClosed(boolean backToDoom) {
-        if (backToDoom && running()) {
+        if (backToDoom && Woof.running()) {
             openScreen();
         } else {
             Minecraft.getInstance().gui.setScreen(null);
@@ -594,6 +568,7 @@ public final class LatteDoomClient implements ClientModInitializer {
     }
 
     static boolean pickerKeyOnDoomScreen(KeyEvent event) {
+        final WoofEngine engine = Woof.engine();
         final Snapshot s = engine == null ? null : engine.snapshot();
         if (pickerDoomKey == null || !pickerDoomKey.matches(event) || (s != null && s.menuActive)) {
             return false;
@@ -611,25 +586,25 @@ public final class LatteDoomClient implements ClientModInitializer {
         return Launch.dir().resolve("demos");
     }
 
-    private static void loadReplay(WoofEngine e, List<String> more) {
+    private static void loadReplay(WoofNative n, List<String> more) {
         ReplayTape.load(null);
         final int at = more.indexOf("-playdemo");
         if (at >= 0 && at + 1 < more.size() && more.get(at + 1).toLowerCase(java.util.Locale.ROOT).endsWith(".lmp")) {
             final DemoFile d = DemoFile.read(Path.of(more.get(at + 1)));
             if (d != null && d.replay()) {
-                e.nativeApi().replayLoad(d.aims());
+                n.replayLoad(d.aims());
                 ReplayTape.load(d.aims());
             }
         }
     }
 
-    // woof.cfg is written when the engine stops, so a running engine is read instead
+    // woof.cfg is written only when the engine stops
     private static boolean recordLatte(Launch launch) {
-        return running() ? engine.nativeApi().get(WoofNative.DEMO_RECORDING) != 0 : launch.demoRecordingLatte();
+        return Woof.running() ? Woof.engine().nativeApi().get(WoofNative.DEMO_RECORDING) != 0 : launch.demoRecordingLatte();
     }
 
     private static String recordComplevel(Launch launch) {
-        return running() ? Launch.COMPLEVELS.get(Math.max(0, Math.min(3, engine.nativeApi().get(WoofNative.DEFAULT_COMPLEVEL))))
+        return Woof.running() ? Launch.COMPLEVELS.get(Math.max(0, Math.min(3, Woof.engine().nativeApi().get(WoofNative.DEFAULT_COMPLEVEL))))
             : launch.defaultComplevel();
     }
 
@@ -645,7 +620,7 @@ public final class LatteDoomClient implements ClientModInitializer {
             Files.createDirectories(demoDir());
             args = r.args(recordComplevel(Launch.read()));
         } catch (IOException e) {
-            chat("cannot record: " + e.getMessage());
+            Latte.chat("cannot record: " + e.getMessage());
             return;
         }
         Minecraft.getInstance().gui.setScreen(null);
@@ -657,7 +632,7 @@ public final class LatteDoomClient implements ClientModInitializer {
             Files.createDirectories(demoDir());
             net.minecraft.util.Util.getPlatform().openPath(demoDir());
         } catch (IOException e) {
-            LOG.error("the demos folder cannot be made", e);
+            Latte.LOG.error("the demos folder cannot be made", e);
         }
     }
 
@@ -667,79 +642,10 @@ public final class LatteDoomClient implements ClientModInitializer {
         SteveMode.newEngine();
         screenWanted = 0;
         Voidworld.leave(Minecraft.getInstance());
-        final WoofEngine e = engine;
-        engine = null;
-        if (worldPass != null) {
-            worldPass.close();
-            worldPass = null;
-        }
+        final WoofEngine e = Woof.end();
         if (e != null) {
             e.stop();
-            chat("Woof stopped");
+            Latte.chat("Woof stopped");
         }
-    }
-
-    private static Boolean startView;
-    private static int startRenderer;
-    private static boolean viewChosen = true;
-
-    static void chooseStartView() {
-        if (viewChosen || engine == null || engine.frame() == null) {
-            return;
-        }
-        viewChosen = true;
-        startRenderer = engine.nativeApi().get(WoofNative.RENDERER);
-        followHardware();
-    }
-
-    static void followHardware() {
-        if (!running() || !viewChosen) {
-            return;
-        }
-        final var n = engine.nativeApi();
-        final boolean extras = n.get(WoofNative.EXTRAS) != 0;
-        SceneBuilder.spritesFaceEye = extras && n.get(WoofNative.SPRITES_FACE_EYE) != 0;
-        WorldPass.lighting = extras ? n.get(WoofNative.LIGHTING) : GpuScene.BANDED;
-        WorldPass.ao = extras ? n.get(WoofNative.AMBIENT_OCCLUSION) : 0;
-        WorldPass.bloom = extras ? n.get(WoofNative.BLOOM) : 0;
-        WorldPass.lights = extras ? n.get(WoofNative.DYNAMIC_LIGHTS) : 0;
-        WorldPass.lightReach = n.get(WoofNative.LIGHT_REACH);
-        WorldPass.shadows = extras && n.get(WoofNative.LIGHT_SHADOWS) != 0;
-        WorldPass.skyFade = extras ? n.get(WoofNative.SKY_FADE) : 0;
-        SceneBuilder.spriteClipping = extras ? n.get(WoofNative.SPRITE_CLIPPING) : SceneBuilder.WOOFS;
-        final int renderer = n.get(WoofNative.RENDERER);
-        if (startView != null && renderer != startRenderer) {
-            startView = null;
-        }
-        final boolean hardware = BlockRule.hardware(startView, renderer);
-        final boolean ours = BlockRule.ourView(hardware, SteveMode.on(), worldPass != null && worldPass.failure() != null);
-        if (ours != engine.ownView()) {
-            engine.setOwnView(ours, sentinel());
-        }
-    }
-
-    static void setSoftware(boolean on) {
-        if (!running()) {
-            return;
-        }
-        startView = null;
-        engine.nativeApi().setRenderer(!on);
-        followHardware();
-        final boolean failed = worldPass != null && worldPass.failure() != null;
-        engine.nativeApi().toggleMessage(on ? "Software Renderer" : failed ? "Hardware Renderer Unavailable" : "Hardware Renderer");
-        chat(on ? (SteveMode.on() ? "the renderer is Software: Woof's own view once the marine is back (Steve's view stays ours)"
-                : "the renderer is Software: Woof's own view")
-            : failed ? "the renderer is Hardware, but the world pass failed: Woof's view stays"
-            : "the renderer is Hardware: the view is ours");
-    }
-
-    static boolean hardware() {
-        return running() && BlockRule.hardware(startView, engine.nativeApi().get(WoofNative.RENDERER));
-    }
-
-    static int sentinel() {
-        final WoofEngine.Frame f = engine.frame();
-        final int spare = f == null ? 0 : WoofEngine.marker(f.palette(), -1);
-        return spare > 0 ? spare : 255;
     }
 }

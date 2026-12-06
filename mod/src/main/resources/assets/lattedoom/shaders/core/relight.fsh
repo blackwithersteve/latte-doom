@@ -108,7 +108,9 @@ void main() {
         if (mine <= level) {
             discard;
         }
-        int sector = numberAt(Sampler3, int(round(c.y)) * 1024 + sectorAt(b.xy + eyePos.xy, int(round(b.z)), int(round(c.x))));
+        // a unit toward the eye: a face on a line between two sectors takes the one it faces
+        vec2 nearer = b.xy + eyePos.xy * (1.0 - 1.0 / max(length(eyePos), 1.0));
+        int sector = numberAt(Sampler3, int(round(c.y)) * 1024 + sectorAt(nearer, int(round(b.z)), int(round(c.x))));
         row = fixedRow >= 0 ? fixedRow : wallRow((sector & 255) >> 4, int(round(a.z)), eyePos.x * a.x + eyePos.y * a.y);
         base = (sector >> 8) & 65535;
     }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the latte_doom library into engine/out with woof.pk3 and its MinGW runtime DLLs. Run in an MSYS2 MINGW64 shell.
+# MSYS2 MINGW64: latte_doom.dll, woof.pk3 and the MinGW runtime DLLs into engine/out
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cmake -S engine/woof -B engine/build-lib -G Ninja -DCMAKE_BUILD_TYPE=Release \

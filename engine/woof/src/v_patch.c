@@ -460,7 +460,7 @@ static boolean DecodePNG(png_t *png)
     }
 
 #ifdef LATTE_LIB
-    // LATTE: a palette under 8 bits packs pixels into bytes; one a byte, as ZDoom unpacks them
+    // LATTE: palettes under 8 bits unpacked, as ZDoom
     if (fmt == SPNG_FMT_PNG && ihdr.bit_depth < 8)
     {
         const int bits = ihdr.bit_depth, mask = (1 << bits) - 1;

@@ -232,7 +232,7 @@ static setup_menu_t *current_menu; // points to current setup menu table
 static int current_page;           // the index of the current screen in a set
 
 #ifdef LATTE_LIB
-int latte_setup_state(void) // LATTE: a setup item being changed, a number typed, a key bound (bits 1, 2, 4)
+int latte_setup_state(void) // LATTE: bits 1 changing, 2 typing, 4 binding
 {
     if (!setup_active || !setup_select)
     {
@@ -477,7 +477,7 @@ static boolean ItemDisabled(int flags)
 }
 
 #ifdef LATTE_LIB
-// LATTE: the console's setting, refused and labelled as the menu does
+// LATTE: the console's setting, as the menu does
 boolean latte_setup_disabled(int flags)
 {
     return ItemDisabled(flags);
@@ -3512,7 +3512,7 @@ static setup_menu_t gen_settings6[] = {
 
 #ifdef LATTE_LIB
     {"Demo recording", S_CHOICE, OFF_CNTR_X, M_SPC, {"demo_recording"},
-     .strings_id = str_latte_demo_recording}, // LATTE: RECORD's first mode, a Latte replay or DOOM's demo
+     .strings_id = str_latte_demo_recording}, // LATTE: Latte replay or DOOM demo
 #endif
 
     {"On death action", S_CHOICE, OFF_CNTR_X, M_SPC, {"death_use_action"},

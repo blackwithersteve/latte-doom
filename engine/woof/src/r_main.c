@@ -774,7 +774,7 @@ void R_SetupFrame (player_t *player)
   }
 
   {
-    // LATTE: the software renderer shears; it looks level when it only walks, and no further than its own 60
+    // LATTE: the software renderer shears; level when it only walks, 60 at most
     extern boolean latte_map_only;
     extern int latte_max_pitch;
     latte_view_pitch = pitch;

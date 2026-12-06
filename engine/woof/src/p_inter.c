@@ -307,7 +307,7 @@ void P_TouchSpecialThing(mobj_t *special, mobj_t *toucher)
   player = toucher->player;
 
 #ifdef LATTE_LIB
-  // LATTE: Steve's ranks of Vitality and Plating raise DOOM's most; Woof's caps below are Steve's
+  // LATTE: Vitality and Plating raise the caps
   extern int latte_host_health_cap(const player_t *player, int doom), latte_host_armor_cap(const player_t *player, int doom);
   extern int latte_pact_heal(const player_t *player, int amount);
   const int latte_bonus = latte_host_health_cap(player, deh_max_health_bonus);
@@ -325,7 +325,7 @@ void P_TouchSpecialThing(mobj_t *special, mobj_t *toucher)
 
 #ifdef LATTE_LIB
   extern boolean latte_host_salvages(mobj_t *special, const player_t *player);
-  if (latte_host_salvages(special, player)) // LATTE: DOOM's weapons and ammunition Steve's resources
+  if (latte_host_salvages(special, player)) // LATTE: Steve's resources
     return;
 #endif
 
@@ -826,6 +826,10 @@ static void P_KillMobj(mobj_t *source, mobj_t *inflictor, mobj_t *target, method
 
   mo = P_SpawnMobj (target->x,target->y,ONFLOORZ, item);
   mo->flags |= MF_DROPPED;    // special versions of items
+#ifdef LATTE_LIB
+  extern void latte_grid_drop(mobj_t *mo, const mobj_t *from);
+  latte_grid_drop(mo, target); // LATTE: on the blocks the dead stood on
+#endif
 }
 
 //

@@ -29,21 +29,27 @@ processResources {
 	filesMatching("fabric.mod.json") {
 		expand "version": project.version
 	}
-	// built by engine/build.sh
+	def platforms = [["win-x64", "out", ".dll", "engine/build.sh"], ["linux-x64", "out-linux", ".so", "engine/linux/build.sh"]]
 	doFirst {
-		if (!file("${rootDir}/../engine/out/latte_doom.dll").exists()) {
-			throw new GradleException("engine/out/latte_doom.dll is missing: run engine/build.sh")
+		platforms.each { platform, out, ext, script ->
+			if (!file("${rootDir}/../engine/${out}/latte_doom${ext}").exists()) {
+				throw new GradleException("engine/${out}/latte_doom${ext} is missing: run ${script}")
+			}
 		}
 	}
-	from("${rootDir}/../engine/out") {
-		into "natives/win-x64"
-		include "*.dll", "woof.pk3"
+	platforms.each { platform, out, ext, script ->
+		from("${rootDir}/../engine/${out}") {
+			into "natives/${platform}"
+			include "*${ext}", "woof.pk3"
+		}
 	}
 	doLast {
-		def dir = file("${destinationDir}/natives/win-x64")
-		if (dir.exists()) {
-			def names = dir.listFiles().findAll { it.name.endsWith('.dll') || it.name == 'woof.pk3' }.collect { it.name }.sort()
-			new File(dir, "files.txt").text = names.join('\n') + '\n'
+		platforms.each { platform, out, ext, script ->
+			def dir = file("${destinationDir}/natives/${platform}")
+			if (dir.exists()) {
+				def names = dir.listFiles().findAll { it.name.endsWith(ext) || it.name == 'woof.pk3' }.collect { it.name }.sort()
+				new File(dir, "files.txt").text = names.join('\n') + '\n'
+			}
 		}
 	}
 }

@@ -51,12 +51,12 @@ final class MeltLayer {
             capture();
         } catch (RuntimeException e) {
             melt = null;
-            LatteDoomClient.LOG.warn("the switch's wipe failed; the switch cuts", e);
+            Latte.LOG.warn("the switch's wipe failed; the switch cuts", e);
         }
     }
 
     private static void capture() {
-        final WoofEngine e = LatteDoomClient.engine();
+        final WoofEngine e = Woof.engine();
         kind = e == null ? MELT : switch (e.nativeApi().get(WoofNative.SCREEN_WIPE)) {
             case 0 -> NONE;
             case 2 -> CROSSFADE;
@@ -110,7 +110,7 @@ final class MeltLayer {
         }
         final long elapsed = System.nanoTime() - startNanos;
         final int due = (int) (elapsed * 35 / 1_000_000_000L) + 1;
-        final WoofEngine e = LatteDoomClient.engine();
+        final WoofEngine e = Woof.engine();
         final Minecraft mc = Minecraft.getInstance();
         final int winW = mc.getWindow().getWidth(), winH = mc.getWindow().getHeight();
         final float gs = (float) mc.getWindow().getGuiScale();

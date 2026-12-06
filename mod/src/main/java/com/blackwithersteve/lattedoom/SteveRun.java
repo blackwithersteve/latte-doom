@@ -68,7 +68,7 @@ public final class SteveRun {
     }
 
     static void drawBar(GuiGraphicsExtractor g, int[] at, int frameW, int frameH) {
-        final WoofEngine e = LatteDoomClient.engine();
+        final WoofEngine e = Woof.engine();
         final LocalPlayer p = Minecraft.getInstance().player;
         if (e == null || p == null || frameW <= 0 || frameH <= 0) {
             return;

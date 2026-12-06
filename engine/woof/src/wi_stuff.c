@@ -2343,7 +2343,7 @@ static void WI_drawStats(void)
               SP_TIMEY + 16, cnt_total_time, false);
 #ifdef LATTE_LIB
   extern void latte_tally_draw(int top, int lh, int right);
-  latte_tally_draw(SP_STATSY, lh, SCREENWIDTH - SP_STATSX + SHORT(percent->width)); // LATTE: Steve's levels beside DOOM's lines, the bar under them
+  latte_tally_draw(SP_STATSY, lh, SCREENWIDTH - SP_STATSX + SHORT(percent->width)); // LATTE: Steve's levels and bar
 #endif
 }
 
@@ -2758,7 +2758,7 @@ void WI_Start(wbstartstruct_t* wbstartstruct)
 
 #ifdef LATTE_LIB
   {
-    // LATTE: Steve's levels from DOOM's own tally, with par where WI_drawStats shows it
+    // LATTE: Steve's levels from DOOM's tally
     extern void latte_tally_start(const wbstartstruct_t *wbs, boolean par);
     const int maplump = W_CheckNumForName(MapName(wbs->epsd + 1, wbs->last + 1));
     latte_tally_start(wbs, (W_IsIWADLump(maplump) || bex_partimes || umapinfo_partimes) && (wbs->epsd < 3 || umapinfo_partimes));

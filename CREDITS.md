@@ -18,12 +18,13 @@ Latte Doom 0.30 to 0.75 ran on [Mocha Doom](https://github.com/AXDOOMER/mochadoo
 
 ## Runtime libraries
 
-The jar ships these MSYS2 builds. Their license texts are in [engine/licenses](engine/licenses); their sources are the
-matching packages at [repo.msys2.org/mingw/sources](https://repo.msys2.org/mingw/sources/).
+On Windows these are MSYS2 builds beside the engine library, sources at
+[repo.msys2.org/mingw/sources](https://repo.msys2.org/mingw/sources/). On Linux they are linked into it, built from
+[engine/linux/sources.txt](engine/linux/sources.txt). License texts: [engine/licenses](engine/licenses).
 
 | Library | Version | License |
 |---|---|---|
-| SDL | 3.4.14 | Zlib |
+| SDL | 3.4.22 | Zlib |
 | OpenAL Soft | 1.25.2 | LGPL-2.0-or-later |
 | libsndfile | 1.2.2 | LGPL-2.1-or-later |
 | FLAC | 1.5.0 | BSD-3-Clause |
@@ -31,7 +32,7 @@ matching packages at [repo.msys2.org/mingw/sources](https://repo.msys2.org/mingw
 | libvorbis | 1.3.7 | BSD-3-Clause |
 | Opus | 1.6.1 | BSD-3-Clause |
 | mpg123 | 1.33.7 | LGPL-2.1-or-later |
-| LAME | 3.100 | LGPL-2.0-or-later |
-| GNU libiconv | 1.19 | LGPL-2.1-or-later |
-| GCC runtime | 16.2.0 | GPL-3.0-or-later with the GCC Runtime Library Exception 3.1 |
-| mingw-w64 winpthreads | 14.0.0 | MIT |
+| LAME | 4.0 | LGPL-2.0-or-later |
+| GNU libiconv (Windows) | 1.19.1 | LGPL-2.1-or-later |
+| GCC runtime | 16.2.0 on Windows, 12.3.0 on Linux | GPL-3.0-or-later with the GCC Runtime Library Exception 3.1 |
+| mingw-w64 winpthreads (Windows) | 14.0.0 | MIT |

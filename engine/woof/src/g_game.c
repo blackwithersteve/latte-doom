@@ -876,7 +876,7 @@ void G_BuildTiccmd(ticcmd_t* cmd)
   }
 
 #ifdef LATTE_LIB
-  // LATTE: the host's fire, use and weapon; Woof's own walking and turning rest while it drives
+  // LATTE: the host's fire, use and weapon
   extern void latte_host_ticcmd(ticcmd_t *cmd);
   latte_host_ticcmd(cmd);
 #endif
@@ -5014,6 +5014,10 @@ void G_BeginRecording(void)
   int i;
 
   demo_p = demobuffer;
+#ifdef LATTE_LIB
+  extern void latte_replay_begun(void);
+  latte_replay_begun(); // LATTE: replay entries from this demo's first tic
+#endif
 
   if (demo_version >= DV_MBF)
   {

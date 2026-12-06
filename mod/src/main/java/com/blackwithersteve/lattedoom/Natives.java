@@ -9,9 +9,17 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 public final class Natives {
-    public static final String PLATFORM = "win-x64";
+    private static final String OS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+    private static final String ARCH = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
+    public static final boolean WINDOWS = OS.startsWith("windows");
+    public static final String PLATFORM = (WINDOWS ? "win" : OS.startsWith("mac") ? "mac" : "linux") + "-"
+        + (ARCH.equals("amd64") || ARCH.equals("x86_64") ? "x64" : ARCH.equals("aarch64") ? "arm64" : ARCH);
+    public static final String EXT = WINDOWS ? ".dll" : OS.startsWith("mac") ? ".dylib" : ".so";
+    public static final String LIBRARY = "latte_doom" + EXT;
 
     public static Path unpack() throws IOException {
         final Path dir = FabricLoader.getInstance().getGameDir().resolve("latte-doom").resolve("natives").resolve(PLATFORM);
@@ -30,7 +38,7 @@ public final class Natives {
                     throw new IOException("missing native resource " + f);
                 }
                 final byte[] bytes = in.readAllBytes();
-                // compare contents: a rebuilt DLL can keep its size
+                // compare contents: a rebuilt library can keep its size
                 if (Files.exists(out) && java.util.Arrays.equals(Files.readAllBytes(out), bytes)) {
                     continue;
                 }
@@ -49,7 +57,7 @@ public final class Natives {
     public static void preload(Path dir) throws IOException {
         final List<Path> pending = new ArrayList<>();
         try (var s = Files.list(dir)) {
-            s.filter(p -> p.getFileName().toString().endsWith(".dll") && !p.getFileName().toString().startsWith("latte_doom"))
+            s.filter(p -> p.getFileName().toString().endsWith(EXT) && !p.getFileName().toString().startsWith("latte_doom"))
                 .forEach(pending::add);
         }
         UnsatisfiedLinkError last = null;
@@ -70,21 +78,22 @@ public final class Natives {
             pending.addAll(failed);
         }
         if (!pending.isEmpty()) {
-            throw new IOException("runtime DLLs would not load: " + pending + (last != null ? " (" + last.getMessage() + ")" : ""));
+            throw new IOException("runtime libraries would not load: " + pending + (last != null ? " (" + last.getMessage() + ")" : ""));
         }
     }
 
-    // Windows maps a DLL once per path: each engine life loads its own copy
+    // a library maps once per file: each engine life loads its own copy
     public static Path freshLibrary(Path dir, int life) throws IOException {
-        final Path src = dir.resolve("latte_doom.dll");
-        final Path copy = dir.resolve("latte_doom-" + life + ".dll");
+        final Path src = dir.resolve(LIBRARY);
+        final Path copy = dir.resolve("latte_doom-" + life + EXT);
         Files.copy(src, copy, StandardCopyOption.REPLACE_EXISTING);
         return copy;
     }
 
     public static void sweep(Path dir) {
+        final Pattern copies = Pattern.compile("latte_doom-\\d+" + Pattern.quote(EXT));
         try (var s = Files.list(dir)) {
-            s.filter(p -> p.getFileName().toString().matches("latte_doom-\\d+\\.dll")).forEach(p -> {
+            s.filter(p -> copies.matcher(p.getFileName().toString()).matches()).forEach(p -> {
                 try {
                     Files.deleteIfExists(p);
                 } catch (IOException ignored) {

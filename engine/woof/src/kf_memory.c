@@ -462,7 +462,7 @@ keyframe_t *P_SaveKeyframe(int tic)
     ArchiveAutomap();
 #ifdef LATTE_LIB
     {
-        // LATTE: the host's share, so a rewound Latte replay stays in step
+        // LATTE: the host's share
         extern size_t latte_host_keep_size(void);
         extern void latte_host_keep(void *out);
         void *keep = malloc(latte_host_keep_size());

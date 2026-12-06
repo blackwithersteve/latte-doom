@@ -259,7 +259,7 @@ static void KeepScreen(int which, const pixel_t *src)
 void I_ReadScreen(pixel_t *dst)
 {
     V_GetBlock(0, 0, video.width, video.height, dst);
-    if (screen_reads++ == 0) // only the wipe reads: old screen first, then the new
+    if (screen_reads++ == 0) // read only by the wipe: the old screen, then the new
     {
         MarkOldView(dst);
         KeepScreen(0, dst);

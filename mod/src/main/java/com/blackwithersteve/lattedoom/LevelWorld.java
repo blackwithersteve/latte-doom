@@ -33,6 +33,10 @@ public final class LevelWorld {
     private LevelWorld() {
     }
 
+    static boolean is(Level level) {
+        return level != null && level.dimension().equals(KEY);
+    }
+
     public static boolean clientPlaced(Entity e) {
         return e instanceof ServerPlayer && e.level().dimension().equals(KEY);
     }
