@@ -70,6 +70,8 @@ enum
     LATTE_REPLAY_RECORDING,
     LATTE_REPLAY_STEVE,
     LATTE_REPLAY_DRIVE,
+    LATTE_REPLAY_LOST,    // 1 + the first tic out of step with the recording, 0 in step
+    LATTE_REPLAY_CHECKED,
 };
 enum
 {
@@ -82,7 +84,8 @@ enum
 enum
 {
     LATTE_REC_DRIVE = 1, LATTE_REC_BOXES, LATTE_REC_CARRY, LATTE_REC_SPOT, LATTE_REC_STRIKE, LATTE_REC_DAMAGE, LATTE_REC_SEQ,
-    LATTE_REC_SHIELD, LATTE_REC_MC, LATTE_REC_GUARD, LATTE_REC_LIMITS, LATTE_REC_ONWARD, LATTE_REC_FELL, LATTE_REC_KINDS
+    LATTE_REC_SHIELD, LATTE_REC_MC, LATTE_REC_GUARD, LATTE_REC_LIMITS, LATTE_REC_ONWARD, LATTE_REC_FELL, LATTE_REC_MEND,
+    LATTE_REC_BLOCK, LATTE_REC_KINDS
 };
 enum
 {
@@ -223,11 +226,13 @@ enum { LATTE_CLIP_BLOCKED = 1, LATTE_CLIP_SLID = 2, LATTE_CLIP_SECTOR_ROOM = 16 
 LATTE_API int latte_host_clip(int x, int y, int z, int dx, int dy, int *out);
 LATTE_API void latte_post_host_buttons(int buttons);
 LATTE_API void latte_post_host_shield(int up);
-// hit kinds as Minecraft's damage tags is_projectile, is_explosion, is_fire
 enum { LATTE_GUARD_ANY = 0, LATTE_GUARD_PROJECTILE = 1, LATTE_GUARD_BLAST = 2, LATTE_GUARD_FIRE = 4 };
 LATTE_API void latte_post_host_guard(int armor, int toughness, int any, int projectile, int blast, int fire, int resistance);
 LATTE_API void latte_post_host_limits(int vitality, int plating);
 LATTE_API void latte_post_host_fell(int id);
+// amounts in DOOM's points; epoch: the level they were measured in
+enum { LATTE_MEND_HEAL = 1, LATTE_MEND_OVER, LATTE_MEND_HARM };
+LATTE_API void latte_post_host_mend(int epoch, int kind, int amount);
 // latte_run_state's fields; the multiplier in tenths
 enum
 {
@@ -244,20 +249,20 @@ LATTE_API int latte_run_state(int *out, int cap);
 LATTE_API int latte_run_next(char *out, int cap);
 LATTE_API void latte_post_run_go(int pact);
 LATTE_API void latte_post_host_xp(int level);
-// events since the last call, each: kind, two values, x, y, z
+// since the last call; each: kind, two values, x, y, z
 LATTE_API int latte_host_events(int *out, int cap);
 enum
 {
-    LATTE_HOST_EVENT_PICKUP = 1, // the item (LATTE_SALVAGE_*); 1 dropped by a monster, 2 a WAD's own
-    LATTE_HOST_EVENT_KILL,       // the monster's type and its spawn health
-    LATTE_HOST_EVENT_BLOCKED,    // the damage the shield took and the attacker's type
+    LATTE_HOST_EVENT_PICKUP = 1, // LATTE_SALVAGE_* item; 1 from a monster, 2 the WAD's
+    LATTE_HOST_EVENT_KILL,       // monster type, spawn health
+    LATTE_HOST_EVENT_BLOCKED,    // damage the shield took, attacker type
     LATTE_HOST_EVENT_HURT,
     LATTE_HOST_EVENT_DIED,
-    LATTE_HOST_EVENT_STRUCK, // the damage past DOOM's armour and its kinds (LATTE_GUARD_*)
-    LATTE_HOST_EVENT_FELLED, // the tree: 1 the burnt one (TRE1), 2 the big one (TRE2)
+    LATTE_HOST_EVENT_STRUCK, // damage past DOOM's armour, LATTE_GUARD_* kinds
+    LATTE_HOST_EVENT_FELLED, // 1 TRE1, 2 TRE2
     LATTE_HOST_EVENT_INTS = 6,
 };
-// DOOM's weapons and ammunition Steve takes as resources, in this order
+// SteveSpoils.SALVAGE follows this order
 enum
 {
     LATTE_SALVAGE_CLIP, LATTE_SALVAGE_BULLETS, LATTE_SALVAGE_SHELLS, LATTE_SALVAGE_SHELLBOX, LATTE_SALVAGE_ROCKET,
@@ -265,7 +270,7 @@ enum
     LATTE_SALVAGE_SHOTGUN, LATTE_SALVAGE_SUPERSHOTGUN, LATTE_SALVAGE_CHAINGUN, LATTE_SALVAGE_LAUNCHER,
     LATTE_SALVAGE_PLASMA, LATTE_SALVAGE_BFG,
 };
-// out7: the aimed thing's type, x, y, z, radius, height, health; eye: height above the feet
+// out7: type, x, y, z, radius, height, health of the aimed thing; eye: above the feet
 LATTE_API int latte_steve_target(int angle, int pitch, int eye, int range, int *out7);
 LATTE_API void latte_post_host_strike(int damage, int range, int angle, int pitch, int eye);
 // id: each thing's last field in the snapshot
@@ -286,5 +291,9 @@ enum { LATTE_BOX_INTS = 6, LATTE_BOX_MAX = 1024 };
 LATTE_API int latte_set_block_boxes(int epoch, const int *boxes, int n);
 void latte_host_boxes_latch(void);
 void latte_host_boxes_reloaded(void);
+// boxes as latte_set_block_boxes takes them; n 0 removes the block
+enum { LATTE_BLOCK_HIDES = 1, LATTE_BLOCK_BOXES = 16 };
+LATTE_API int latte_set_block(int epoch, int x, int y, int z, int flags, const int *boxes, int n);
+LATTE_API int latte_clear_blocks(int epoch);
 
 #endif

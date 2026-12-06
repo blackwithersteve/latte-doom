@@ -128,7 +128,7 @@ public final class Launch {
                     final String line = raw.trim().toLowerCase();
                     if (line.startsWith("showfps_scale=")) {
                         final double v = Double.parseDouble(line.substring(14).trim());
-                        return v >= MeterHud.SMALLEST && v <= MeterHud.LARGEST ? v : 1;
+                        return v >= METER_SMALLEST && v <= METER_LARGEST ? v : 1;
                     }
                 }
             }
@@ -171,6 +171,7 @@ public final class Launch {
     }
 
     static final List<String> COMPLEVELS = List.of("vanilla", "boom", "mbf", "mbf21");
+    static final double METER_SMALLEST = 0.25, METER_LARGEST = 2;
 
     public String defaultComplevel() {
         return COMPLEVELS.get(Math.max(0, Math.min(3, cfg("default_complevel", 3))));

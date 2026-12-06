@@ -42,9 +42,12 @@ static int post_damage_n;
 #define MAX_FELLS 4
 static int post_fells[MAX_FELLS];
 static int post_fell_n;
+#define MAX_MENDS 8
+static int post_mends[MAX_MENDS][3];
+static int post_mend_n;
 
 extern boolean latte_replay_steve(void), latte_replay_steve_playing(void);
-extern int latte_replay_drive(void);
+extern int latte_replay_drive(void), latte_rules(void);
 extern void latte_replay_put(int kind, const int *v, int n);
 extern int latte_replay_get(int kind, int *v, int most);
 extern void latte_replay_carry_taken(void);
@@ -59,6 +62,11 @@ static boolean Barred(void)
     return (demoplayback || demorecording) && !latte_replay_steve();
 }
 
+boolean latte_host_barred(void)
+{
+    return Barred();
+}
+
 int latte_host_drive_now(void)
 {
     return drive;
@@ -71,6 +79,7 @@ void latte_set_host_drive(int on)
     post_strike_n = 0;
     post_damage_n = 0;
     post_fell_n = 0;
+    post_mend_n = 0;
     SDL_UnlockSpinlock(&post_lock);
 }
 
@@ -107,6 +116,31 @@ void latte_post_host_fell(int id)
     if (drive && post_fell_n < MAX_FELLS && id > 0)
     {
         post_fells[post_fell_n++] = id;
+    }
+    SDL_UnlockSpinlock(&post_lock);
+}
+
+void latte_post_host_mend(int epoch, int kind, int amount)
+{
+    SDL_LockSpinlock(&post_lock);
+    if (drive && amount > 0 && kind >= LATTE_MEND_HEAL && kind <= LATTE_MEND_HARM)
+    {
+        int at = 0;
+        while (at < post_mend_n && (post_mends[at][0] != epoch || post_mends[at][1] != kind))
+        {
+            at++;
+        }
+        if (at < post_mend_n)
+        {
+            post_mends[at][2] = kind == LATTE_MEND_OVER ? MAX(post_mends[at][2], amount) : MIN(post_mends[at][2] + amount, 100000);
+        }
+        else if (post_mend_n < MAX_MENDS)
+        {
+            post_mends[at][0] = epoch;
+            post_mends[at][1] = kind;
+            post_mends[at][2] = amount;
+            post_mend_n++;
+        }
     }
     SDL_UnlockSpinlock(&post_lock);
 }
@@ -264,6 +298,28 @@ boolean latte_host_live(void)
     return Live(&players[consoleplayer]);
 }
 
+static boolean SteveBody(const mobj_t *mo)
+{
+    return mo && mo == players[consoleplayer].mo && Live(&players[consoleplayer]) && latte_rules() >= 1;
+}
+
+boolean latte_host_beyond_reach(const mobj_t *actor, const mobj_t *target)
+{
+    return SteveBody(target) && ((long long)target->z >= (long long)actor->z + actor->height
+                                 || (long long)target->z + target->height <= actor->z);
+}
+
+// map units; 0 for anything but Steve's body
+int latte_host_blast_gap(const mobj_t *spot, const mobj_t *thing)
+{
+    if (!SteveBody(thing))
+    {
+        return 0;
+    }
+    const long long z = (long long)spot->z + (spot->height >> 1), feet = thing->z, head = (long long)thing->z + thing->height;
+    return (int)((z < feet ? feet - z : z > head ? z - head : 0) >> FRACBITS);
+}
+
 static const struct
 {
     spritenum_t sprite;
@@ -393,7 +449,7 @@ void latte_host_killed(const mobj_t *source, const mobj_t *target)
     }
 }
 
-// a thing's place among the things, the same each time a replay plays
+// the same on every replay
 static int PlaceOf(const mobj_t *mo)
 {
     int i = 0;
@@ -430,6 +486,7 @@ static mobj_t *ThingAt(int place)
 }
 
 int latte_blast_now, latte_fire_now, latte_shot_now; // set while p_map.c's blast or hitscan, or the Archvile's flame, runs
+int latte_host_raw; // set while a lethal Minecraft hurt, its armour applied, runs
 static boolean restate = true;
 
 void latte_host_restate(void)
@@ -462,7 +519,8 @@ static int Kind(const mobj_t *inflictor, const mobj_t *source, method_t mod)
 
 int latte_host_guard(player_t *player, const mobj_t *inflictor, const mobj_t *source, int damage, method_t mod)
 {
-    if (damage <= 0 || !player || player != &players[consoleplayer] || !Live(player) || damage >= 1000 || mod == MOD_Telefrag)
+    if (damage <= 0 || !player || player != &players[consoleplayer] || !Live(player) || damage >= 1000 || mod == MOD_Telefrag
+        || latte_host_raw)
     {
         return damage;
     }
@@ -483,6 +541,48 @@ int latte_host_guard(player_t *player, const mobj_t *inflictor, const mobj_t *so
         + (kind & LATTE_GUARD_FIRE ? guard[5] : 0);
     mc *= 1.0 - CLAMP(epf, 0, 20) / 25.0;
     return (int)(mc * 5.0 + 0.5);
+}
+
+#define FULL_HEARTS 100
+
+static void Mend(player_t *player, int kind, int amount)
+{
+    extern int deh_max_health, deh_max_soulsphere;
+    mobj_t *mo = player->mo;
+    if (amount <= 0 || player->health <= 0)
+    {
+        return;
+    }
+    if (kind == LATTE_MEND_HEAL || kind == LATTE_MEND_OVER)
+    {
+        // absorption: over full health, never stacked
+        const boolean over = kind == LATTE_MEND_OVER;
+        const int most = latte_host_health_cap(player, over ? deh_max_soulsphere : deh_max_health);
+        const int to = MIN((over ? MIN(player->health, FULL_HEARTS) : player->health) + amount, most);
+        if (to > player->health)
+        {
+            player->health = mo->health = to;
+        }
+        return;
+    }
+    if ((player->cheats & CF_GODMODE) || player->powers[pw_invulnerability])
+    {
+        return;
+    }
+    if (amount < player->health)
+    {
+        player->health -= amount;
+        mo->health = player->health;
+        player->damagecount = MIN(player->damagecount + amount, 100);
+        return;
+    }
+    // the last point goes through DOOM's death; DOOM's armour ignores Minecraft's hurt
+    const int type = player->armortype;
+    player->armortype = 0;
+    latte_host_raw = 1;
+    P_DamageMobj(mo, NULL, NULL, gameskill == sk_baby || halfplayerdamage ? 2 * player->health : player->health);
+    latte_host_raw = 0;
+    player->armortype = type;
 }
 
 static mobj_t *ThingNamed(int id)
@@ -628,7 +728,7 @@ boolean latte_host_latch(player_t *player)
             latte_replay_put(LATTE_REC_DAMAGE, v, 2);
         }
     }
-    // felled trees by their place among the things, all found before any is removed
+    // all found before any is removed
     mobj_t *felled[MAX_FELLS];
     int nf = 0;
     if (replayed)
@@ -664,6 +764,41 @@ boolean latte_host_latch(player_t *player)
         {
             Event(LATTE_HOST_EVENT_FELLED, felled[i]->sprite == SPR_TRE1 ? 1 : 2, 0, felled[i]);
             P_RemoveMobj(felled[i]);
+        }
+    }
+    int mends[MAX_MENDS][2];
+    int nm = 0;
+    if (replayed)
+    {
+        while (nm < MAX_MENDS && latte_replay_get(LATTE_REC_MEND, mends[nm], 2) == 2)
+        {
+            nm++;
+        }
+    }
+    else
+    {
+        int posted[MAX_MENDS][3];
+        SDL_LockSpinlock(&post_lock);
+        const int n_posted = post_mend_n;
+        memcpy(posted, post_mends, sizeof(posted));
+        post_mend_n = 0;
+        SDL_UnlockSpinlock(&post_lock);
+        for (int i = 0; i < n_posted; i++)
+        {
+            if (posted[i][0] == latte_level_epoch)
+            {
+                mends[nm][0] = posted[i][1];
+                mends[nm][1] = posted[i][2];
+                latte_replay_put(LATTE_REC_MEND, mends[nm], 2);
+                nm++;
+            }
+        }
+    }
+    if (player->playerstate == PST_LIVE)
+    {
+        for (int i = 0; i < nm; i++)
+        {
+            Mend(player, mends[i][0], mends[i][1]);
         }
     }
     if (player->playerstate == PST_LIVE)
@@ -723,7 +858,7 @@ static fixed_t ClampMove(long long d)
 #define BOX_STEP (24 * FRACUNIT)
 #define STEVE_STEP (8 * FRACUNIT)
 
-// P_XYMovement's steps for Steve, so the box touches every walk-over line crossed; 0: stock
+// P_XYMovement's step count for Steve, short enough to touch every walk-over line; 0: stock
 int latte_host_steps(const mobj_t *mo, fixed_t xmove, fixed_t ymove)
 {
     if (mo->radius != MC_RADIUS || mo != players[consoleplayer].mo)
@@ -734,7 +869,7 @@ int latte_host_steps(const mobj_t *mo, fixed_t xmove, fixed_t ymove)
     return most > STEVE_STEP ? (most + STEVE_STEP - 1) / STEVE_STEP : 0;
 }
 
-// a teleport ends the host's walk: the rest would go the unturned way, back over the seam
+// the rest of the walk would go the unturned way, back over the line
 boolean latte_host_teleport_ends(const mobj_t *mo)
 {
     return mo == latte_host_mo;
@@ -748,6 +883,9 @@ mobj_t *latte_box_mo;
 
 extern boolean latte_query_move(mobj_t *thing, fixed_t x, fixed_t y);
 extern void latte_query_heights(fixed_t *floorz, fixed_t *ceilingz);
+extern fixed_t latte_grid_cover(fixed_t x0, fixed_t y0, fixed_t z0, fixed_t x1, fixed_t y1, fixed_t z1);
+extern boolean latte_grid_hit(const mobj_t *mo, fixed_t x, fixed_t y);
+extern void latte_grid_refresh(mobj_t *mo);
 
 static int box_version;
 
@@ -898,9 +1036,13 @@ boolean latte_box_blocks(mobj_t *thing, fixed_t x, fixed_t y)
     return false;
 }
 
-// where a segment first meets a Minecraft block, a fraction of it; INT_MAX none
+// fraction of the segment at the first block; INT_MAX: none
 fixed_t latte_box_cover(fixed_t x0, fixed_t y0, fixed_t z0, fixed_t x1, fixed_t y1, fixed_t z1)
 {
+    if (latte_rules() >= 1)
+    {
+        return latte_grid_cover(x0, y0, z0, x1, y1, z1);
+    }
     if (box_epoch != latte_level_epoch || !Live(&players[consoleplayer]))
     {
         return INT_MAX;
@@ -930,6 +1072,10 @@ fixed_t latte_box_cover(fixed_t x0, fixed_t y0, fixed_t z0, fixed_t x1, fixed_t 
 
 boolean latte_box_hit(const mobj_t *mo, fixed_t x, fixed_t y)
 {
+    if (latte_rules() >= 1)
+    {
+        return latte_grid_hit(mo, x, y);
+    }
     for (int i = 0; box_epoch == latte_level_epoch && Live(&players[consoleplayer]) && i < box_n; i++)
     {
         const fixed_t *b = &box_v[i * LATTE_BOX_INTS];
@@ -943,12 +1089,26 @@ boolean latte_box_hit(const mobj_t *mo, fixed_t x, fixed_t y)
 
 int latte_box_exposed(const mobj_t *spot, const mobj_t *thing, int damage)
 {
+    extern void latte_grid_body(const mobj_t *mo, fixed_t *radius, fixed_t *height);
+    fixed_t r = thing->radius, h = thing->height;
+    if (latte_rules() >= 1)
+    {
+        if (BoxesFor(thing))
+        {
+            r = BoxRadius(thing);
+            h = BoxHeight(thing);
+        }
+        else
+        {
+            latte_grid_body(thing, &r, &h);
+        }
+    }
     const fixed_t z0 = spot->z + spot->height / 2;
     int open = 0;
     for (int i = 0; i < 27; i++)
     {
-        const fixed_t x = thing->x + (i % 3 - 1) * thing->radius, y = thing->y + (i / 3 % 3 - 1) * thing->radius;
-        const fixed_t z = thing->z + (fixed_t)((long long)thing->height * (i / 9) / 2);
+        const fixed_t x = thing->x + (i % 3 - 1) * r, y = thing->y + (i / 3 % 3 - 1) * r;
+        const fixed_t z = thing->z + (fixed_t)((long long)h * (i / 9) / 2);
         open += latte_box_cover(spot->x, spot->y, z0, x, y, z) == INT_MAX;
     }
     return open == 27 ? damage : damage * open / 27;
@@ -991,6 +1151,11 @@ boolean latte_box_heights(mobj_t *thing, fixed_t x, fixed_t y, fixed_t *floorz, 
 
 boolean latte_box_floor(const mobj_t *mo)
 {
+    extern boolean latte_grid_floor(const mobj_t *mo);
+    if (latte_grid_floor(mo))
+    {
+        return true;
+    }
     if (mo != latte_box_mo || !BoxesFor(mo))
     {
         return false;
@@ -1072,6 +1237,7 @@ void latte_host_begin(mobj_t *mobj)
 {
     Body(mobj);
     BoxRefresh(mobj);
+    latte_grid_refresh(mobj);
     if (!latched || mobj != latched->mo || latched_tic != gametic)
     {
         return;
@@ -1329,7 +1495,7 @@ void latte_host_carry_reset(void)
     carry_x = carry_y = 0;
 }
 
-// state kept in Woof's keyframes (kf_memory.c) so a rewound Latte replay stays in step
+// in Woof's keyframes (kf_memory.c), for rewinds
 typedef struct
 {
     int teleport_seq, fog_seq, teleport_gen, ring_lo, tele_epoch, latched_epoch, land_seq;
@@ -1383,7 +1549,7 @@ void latte_host_refused(mobj_t *mo)
     res_flags |= LATTE_HOST_REFUSED;
 }
 
-// p_mobj.c P_XYMovement's stop and friction, for Steve on a block above DOOM's floor
+// p_mobj.c P_XYMovement's stop and friction, on a block
 static void BlockFriction(mobj_t *mo)
 {
     player_t *player = mo->player;

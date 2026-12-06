@@ -41,7 +41,7 @@ final class SteveMenuScreen extends Screen {
         if (!escapeRepeat()) {
             return false;
         }
-        final WoofEngine e = LatteDoomClient.engine();
+        final WoofEngine e = Woof.engine();
         final boolean up = (e.nativeApi().get(WoofNative.MENU_STATE) & WoofNative.MENU_ACTIVE) != 0;
         Minecraft.getInstance().gui.setScreen(new SteveMenuScreen(e, up));
         if (!up) {
@@ -53,16 +53,16 @@ final class SteveMenuScreen extends Screen {
 
     static boolean escapeRepeat() {
         final Minecraft mc = Minecraft.getInstance();
-        final WoofEngine e = LatteDoomClient.engine();
-        return mc.gui.screen() == null && mc.player != null && SteveMode.on() && e != null && e.running()
+        final WoofEngine e = Woof.engine();
+        return mc.gui.screen() == null && mc.player != null && Steve.on() && e != null && e.running()
             && GLFW.glfwGetKey(mc.getWindow().handle(), GLFW.GLFW_KEY_F3) != GLFW.GLFW_PRESS;
     }
 
     static void tick(Minecraft mc) {
-        final WoofEngine e = LatteDoomClient.engine();
+        final WoofEngine e = Woof.engine();
         if (!pauseOver) {
             final Snapshot s = e == null || !e.running() ? null : e.snapshot();
-            if (s != null && s.menuActive && mc.gui.screen() == null && mc.player != null && SteveMode.on()) {
+            if (s != null && s.menuActive && mc.gui.screen() == null && mc.player != null && Steve.on()) {
                 if (bareSince < 0) {
                     bareSince = s.gametic;
                 } else if (s.gametic - bareSince >= 3) {

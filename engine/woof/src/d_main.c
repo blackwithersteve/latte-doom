@@ -314,7 +314,7 @@ void D_Display (void)
   if (gamestate == GS_LEVEL && automap_off && gametic)
   {
 #ifdef LATTE_LIB
-    // LATTE: the software view when the host asks for it, else the sentinel window
+    // LATTE: the software view when the host asks for it
     extern boolean latte_render_view;
     extern void latte_clear_view(void);
     if (latte_render_view)
@@ -400,7 +400,7 @@ void D_Display (void)
 
 #ifdef LATTE_LIB
   extern void latte_demo_bar_draw(void);
-  latte_demo_bar_draw(); // LATTE: the bar DEMOS shows over a demo it plays, under the menu
+  latte_demo_bar_draw(); // LATTE: the demo bar, under the menu
 #endif
 
   // menus go directly to the screen

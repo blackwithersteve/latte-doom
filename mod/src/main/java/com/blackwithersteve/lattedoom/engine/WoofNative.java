@@ -27,7 +27,7 @@ public final class WoofNative implements AutoCloseable {
         DYNAMIC_LIGHTS = 48, SKY_FADE = 49, SPRITE_CLIPPING = 50, LIGHT_SHADOWS = 51, LIGHT_REACH = 52;
     public static final int PLAYBACK_TIC = 53;
     public static final int DEMO_RECORDING = 54, DEFAULT_COMPLEVEL = 55, DEMO_SKIPPING = 56, REPLAY_RECORDING = 57, REPLAY_STEVE = 58,
-        REPLAY_DRIVE = 59;
+        REPLAY_DRIVE = 59, REPLAY_LOST = 60, REPLAY_CHECKED = 61;
     public static final int DEMO_PAUSE = 1, DEMO_BACK = 2, DEMO_JOIN = 3, DEMO_STOP = 4, DEMO_FORWARD = 5;
     public static final int VIDEO_UNCAPPED = 1, VIDEO_VSYNC = 2, VIDEO_FULLSCREEN = 4, VIDEO_SMOOTH = 8;
     public static final int MENU_ACTIVE = 1, MENU_TOP = 2;
@@ -99,6 +99,8 @@ public final class WoofNative implements AutoCloseable {
             ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
         postHostLimits = bind(linker, lookup, "latte_post_host_limits", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
         postHostFell = bind(linker, lookup, "latte_post_host_fell", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT));
+        postHostMend = bind(linker, lookup, "latte_post_host_mend",
+            FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
         runState = bind(linker, lookup, "latte_run_state", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
         runNext = bind(linker, lookup, "latte_run_next", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
         postRunGo = bind(linker, lookup, "latte_post_run_go", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT));
@@ -122,6 +124,9 @@ public final class WoofNative implements AutoCloseable {
             ValueLayout.JAVA_INT));
         setBlockBoxes = bind(linker, lookup, "latte_set_block_boxes", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
             ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
+        setBlock = bind(linker, lookup, "latte_set_block", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
+            ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
+        clearBlocks = bind(linker, lookup, "latte_clear_blocks", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
         hostClip = bind(linker, lookup, "latte_host_clip", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
             ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
         steveTarget = bind(linker, lookup, "latte_steve_target", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
@@ -327,9 +332,9 @@ public final class WoofNative implements AutoCloseable {
     private final MethodHandle exportStatic, exportNames, exportDynamic;
     private final MethodHandle textureSize, textureRead, flatRead, swirlRead, brightMasks, brightIds,
         tranmapRead, translationRead, exportSprites, patchSize, patchRead, fuzzRuns, shadeRects, colormapCount, colormapRead, setMaxPitch, setRenderer, setHostDrive, postHostSpot, hostResult, hostClip, hostTakeCarry, steveTarget, postHostStrike, postHostDamage;
-    private final MethodHandle postHostGuard, postHostLimits, postHostFell, runState, runNext, postRunGo, postHostXp;
+    private final MethodHandle postHostGuard, postHostLimits, postHostFell, postHostMend, runState, runNext, postRunGo, postHostXp;
     private final MethodHandle postHostButtons, postHostStanding, postHostShield, hostEvents, hudText, colorRangeRead,
-        chatSound, consoleSubmit, consoleLines, consoleNames, consoleSetDown, toggleMessage, menuSound, setBlockBoxes;
+        chatSound, consoleSubmit, consoleLines, consoleNames, consoleSetDown, toggleMessage, menuSound, setBlockBoxes, setBlock, clearBlocks;
     private final MethodHandle hostTeleports;
     private MemorySegment dynNative = MemorySegment.NULL;
 
@@ -418,6 +423,7 @@ public final class WoofNative implements AutoCloseable {
     public static final int HOST_PUSHX = 9, HOST_PUSHY = 10, HOST_REACTION = 13, HOST_TELEPORT_GEN = 14, HOST_RESULT_INTS = 15;
     public static final int HOST_EVENT_PICKUP = 1, HOST_EVENT_KILL = 2, HOST_EVENT_BLOCKED = 3, HOST_EVENT_HURT = 4, HOST_EVENT_DIED = 5,
         HOST_EVENT_STRUCK = 6, HOST_EVENT_FELLED = 7, HOST_EVENT_INTS = 6;
+    public static final int MEND_HEAL = 1, MEND_OVER = 2, MEND_HARM = 3;
     public static final int RUN_SERIAL = 0, RUN_SHOWN = 1, RUN_LANDED = 2, RUN_KILLS = 3, RUN_PAR = 6, RUN_WAITING = 7, RUN_BAR_X = 8,
         RUN_BAR_Y = 9, RUN_BAR_W = 10, RUN_BAR_H = 11, RUN_PACT = 12, RUN_TOTAL = 13, RUN_MULT = 14, RUN_INTS = 15;
     public static final int PACT_NONE = 0, PACT_SWIFT = 1, PACT_THICK = 2, PACT_NIGHT = 3, PACT_LEAN = 4, PACT_ECHOES = 5, PACT_GLASS = 6;
@@ -477,6 +483,27 @@ public final class WoofNative implements AutoCloseable {
         } catch (Throwable t) {
             throw new IllegalStateException(t);
         }
+    }
+
+    public static final int BLOCK_HIDES = 1, BLOCK_BOXES = 16;
+    private MemorySegment blockNative = MemorySegment.NULL;
+
+    // under the engine's lock: the buffer is shared
+    public int setBlock(int epoch, int x, int y, int z, int flags, int[] boxes) {
+        try {
+            if (blockNative.byteSize() == 0) {
+                blockNative = arena.allocate(ValueLayout.JAVA_INT, (long) BLOCK_BOXES * BOX_INTS);
+            }
+            final int n = Math.min(boxes.length / BOX_INTS, BLOCK_BOXES);
+            MemorySegment.copy(boxes, 0, blockNative, ValueLayout.JAVA_INT, 0, n * BOX_INTS);
+            return (int) setBlock.invokeExact(epoch, x, y, z, flags, blockNative, n);
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+
+    public int clearBlocks(int epoch) {
+        return callInt(clearBlocks, epoch);
     }
 
     public static final int TARGET_TYPE = 0, TARGET_X = 1, TARGET_Y = 2, TARGET_Z = 3, TARGET_RADIUS = 4, TARGET_HEIGHT = 5,
@@ -623,7 +650,15 @@ public final class WoofNative implements AutoCloseable {
         call(postHostLimits, vitality, plating);
     }
 
-    /** Steve's events since the last call: kind, two values, x, y, z each. */
+    public void postHostMend(int epoch, int kind, int amount) {
+        try {
+            postHostMend.invokeExact(epoch, kind, amount);
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+
+    /** latte_host_events: kind, two values, x, y, z each. */
     public int[] hostEvents() {
         try (Arena tmp = Arena.ofConfined()) {
             final int cap = 64 * HOST_EVENT_INTS;

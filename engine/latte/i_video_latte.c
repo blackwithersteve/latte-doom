@@ -563,7 +563,7 @@ void I_StartTic(void)
     I_DelayEvent();
     if (menuactive)
     {
-        latte_update_mouse_menu(); // before the events, so a click lands at the pointer
+        latte_update_mouse_menu();
     }
     else
     {
@@ -842,7 +842,7 @@ static void UpdateUncapped(void)
     }
     if (!video_started)
     {
-        // before the start, a capped TryRunTics waits for a clock that stands still
+        // capped, TryRunTics would wait on a clock that has not started
         uncapped = true;
     }
 }
@@ -923,7 +923,7 @@ static void I_InitVideoParms(void)
         unscaled_actualheight = SCREENHEIGHT;
     }
 
-    // fewer than SCREENHEIGHT rows break V_Init's lookups and patch drawing
+    // V_Init's lookups and patch drawing need SCREENHEIGHT rows
     if (max_height_adjusted < SCREENHEIGHT)
     {
         max_height_adjusted = SCREENHEIGHT;

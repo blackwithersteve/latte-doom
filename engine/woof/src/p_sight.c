@@ -1,3 +1,4 @@
+// Modified for Latte Doom in 2026; the changes are marked LATTE.
 //
 //  Copyright (C) 1999 by
 //  id Software, Chi Hoang, Lee Killough, Jim Flynn, Rand Phares, Ty Halderman
@@ -288,12 +289,30 @@ static boolean P_CheckSight_MBF(mobj_t *t1, mobj_t *t2)
 }
 
 boolean checksight12;
+#ifdef LATTE_LIB
+// LATTE: stock's sight, then the level's blocks that hide
+static boolean (*latte_sight)(mobj_t *t1, mobj_t *t2) = P_CheckSight_MBF;
+
+static boolean P_CheckSight_Latte(mobj_t *t1, mobj_t *t2)
+{
+  extern boolean latte_grid_hides(const mobj_t *t1, const mobj_t *t2);
+  return latte_sight(t1, t2) && !latte_grid_hides(t1, t2);
+}
+
+boolean (*P_CheckSight)(mobj_t *t1, mobj_t *t2) = P_CheckSight_Latte;
+
+void P_UpdateCheckSight(void)
+{
+  latte_sight = CRITICAL(checksight12) ? P_CheckSight_12 : P_CheckSight_MBF;
+}
+#else
 boolean (*P_CheckSight)(mobj_t *t1, mobj_t *t2) = P_CheckSight_MBF;
 
 void P_UpdateCheckSight(void)
 {
   P_CheckSight = CRITICAL(checksight12) ? P_CheckSight_12 : P_CheckSight_MBF;
 }
+#endif
 
 //
 // mbf21: P_CheckFov

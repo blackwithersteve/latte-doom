@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 public final class WoofEngine {
@@ -61,11 +62,14 @@ public final class WoofEngine {
     private volatile int video;
     private volatile int bareBase;
     private int bareApplied;
+    private volatile int replayLost;
     private volatile boolean hostDriveWanted;
     private boolean hostDriveApplied;
     private record Boxes(int epoch, int[] boxes) {}
     private volatile Boxes blockBoxes;
     private Boxes blockBoxesApplied;
+    private record BlockOp(int epoch, int x, int y, int z, int flags, int[] boxes) {}
+    private final ConcurrentLinkedQueue<BlockOp> blockOps = new ConcurrentLinkedQueue<>();
     private final AtomicReference<int[]> hostResult = new AtomicReference<>();
     private final AtomicReference<int[]> runState = new AtomicReference<>(new int[WoofNative.RUN_INTS]);
     private Path iwad;
@@ -98,12 +102,16 @@ public final class WoofEngine {
         n.setFrameHook(this::wipeFrame);
     }
 
-    public int init(List<String> args, Path baseDir, int displayW, int displayH) {
+    // first: runs before the first tic
+    public int init(List<String> args, Path baseDir, int displayW, int displayH, Consumer<WoofNative> first) {
         final int at = args.indexOf("-iwad");
         iwad = at >= 0 && at + 1 < args.size() ? Path.of(args.get(at + 1)) : null;
         n.setDisplay(displayW, displayH);
         final int rc = n.init(args, baseDir);
         if (rc == 0) {
+            if (first != null) {
+                first.accept(n);
+            }
             wipeTables = n.wipeTables();
             teleGen = teleFloor = n.get(WoofNative.TELEPORT_GEN);
             video = n.get(WoofNative.VIDEO);
@@ -172,6 +180,13 @@ public final class WoofEngine {
             n.setBlockBoxes(boxes.epoch(), boxes.boxes());
             blockBoxesApplied = boxes;
         }
+        for (BlockOp op; (op = blockOps.poll()) != null; ) {
+            if (op.boxes() == null) {
+                n.clearBlocks(op.epoch());
+            } else {
+                n.setBlock(op.epoch(), op.x(), op.y(), op.z(), op.flags(), op.boxes());
+            }
+        }
         exportedThisTic = false;
         final int rc = n.tick();
         if (rc != 0) {
@@ -188,6 +203,7 @@ public final class WoofEngine {
         runState.set(n.runState());
         video = n.get(WoofNative.VIDEO);
         skipping = n.get(WoofNative.DEMO_SKIPPING) != 0;
+        replayLost = n.get(WoofNative.REPLAY_LOST);
         publishTeleports();
         if (!exportedThisTic) {
             exportSnapshot(0);
@@ -297,6 +313,14 @@ public final class WoofEngine {
         blockBoxes = new Boxes(epoch, boxes);
     }
 
+    public void setBlock(int epoch, int x, int y, int z, int flags, int[] boxes) {
+        blockOps.add(new BlockOp(epoch, x, y, z, flags, boxes));
+    }
+
+    public void clearBlocks(int epoch) {
+        blockOps.add(new BlockOp(epoch, 0, 0, 0, 0, null));
+    }
+
     public void setHostDrive(boolean on) {
         hostDriveWanted = on;
         if (!on) {
@@ -306,6 +330,11 @@ public final class WoofEngine {
 
     public int[] hostResult() {
         return hostResult.get();
+    }
+
+    // 1 + the first tic out of step with the recording, 0 in step
+    public int replayLost() {
+        return replayLost;
     }
 
     public Path iwad() {

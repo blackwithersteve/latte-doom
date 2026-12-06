@@ -32,7 +32,6 @@ final class MeterHud {
     private static final int MARGIN = 6, LINE = 11, WIDTH = 150, INSET = 4, ROW_TOP = 3, PANEL_EXTRA = 5, SPACE = 3, GRAPH = 48,
         CAPTION = 13, DASH = 2, DASH_STEP = 3, GUIDE_INSET = 5, HEADROOM = 5, TAG_HALF = 5;
     private static final int PANEL = 0x8C000000, GUIDE = 0xAAFFFFFF, BAR = 0xE6000000, TAG = 0xC8000000;
-    static final double SMALLEST = 0.25, LARGEST = 2;
     private static final int GREEN = 0, YELLOW = 1, RED = 2, WHITE = 3, LABEL = 4, DIM = 5;
     private static final int[] STEVE = {0x55FF55, 0xFFFF55, 0xFF5555, 0xFFFFFF, 0xAAAAAA, 0x787878};
     private static final int[] RANGES = {HudFont.CR_GREEN, HudFont.CR_YELLOW, HudFont.CR_RED, HudFont.CR_WHITE, HudFont.CR_GRAY};
@@ -103,7 +102,7 @@ final class MeterHud {
         } catch (NumberFormatException e) {
             return null;
         }
-        if (!(want >= SMALLEST && want <= LARGEST)) {
+        if (!(want >= Launch.METER_SMALLEST && want <= Launch.METER_LARGEST)) {
             return null;
         }
         scale = want;
@@ -120,7 +119,7 @@ final class MeterHud {
             return;
         }
         sample(g);
-        if (!(Minecraft.getInstance().gui.screen() instanceof WoofScreen)) {
+        if (!(Minecraft.getInstance().gui.screen() instanceof DoomScreen)) {
             draw(g, null);
         }
     }
@@ -149,7 +148,7 @@ final class MeterHud {
     }
 
     private static long sceneSum() {
-        final WorldPass p = LatteDoomClient.worldPass();
+        final WorldPass p = Woof.worldPass();
         if (p != null) {
             if (scenePass.get() != p) {
                 scenePass = new WeakReference<>(p);
@@ -173,11 +172,11 @@ final class MeterHud {
     }
 
     private static List<Row> parts(FrameMeter.Numbers n) {
-        final WoofEngine e = LatteDoomClient.engine();
+        final WoofEngine e = Woof.engine();
         if (e == null || !e.running()) {
             return List.of();
         }
-        final WorldPass pass = LatteDoomClient.worldPass();
+        final WorldPass pass = Woof.worldPass();
         final WorldPass.Counts c = pass == null ? null : pass.counts();
         final boolean ours = e.ownView() && pass != null && pass.failure() == null;
         final List<Row> rows = new ArrayList<>();

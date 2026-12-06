@@ -20,7 +20,6 @@ import net.minecraft.world.phys.Vec3;
 import java.util.UUID;
 
 public final class SteveMove {
-    static volatile boolean steve;
     private static volatile FreeCamera.Anchor pinned;
     private static int seq;
     private static int handledTic = -1;
@@ -41,7 +40,7 @@ public final class SteveMove {
     static void pin(FreeCamera.Anchor anchor, Snapshot snap) {
         pinned = anchor;
         RIDE.clear();
-        resync(LatteDoomClient.engine(), snap);
+        resync(Woof.engine(), snap);
     }
 
     static void resync(WoofEngine eng, Snapshot snap) {
@@ -57,17 +56,17 @@ public final class SteveMove {
             return delta;
         }
         slideFor = null;
-        final WoofEngine eng = LatteDoomClient.engine();
+        final WoofEngine eng = Woof.engine();
         if (eng == null || !eng.running()) {
             return delta;
         }
-        final SteveRide.Rec last = steve ? RIDE.last() : null;
+        final SteveRide.Rec last = Steve.on() ? RIDE.last() : null;
         final double px = p.getX(), py = p.getY(), pz = p.getZ();
         final boolean wasPuppet = puppetBefore;
         final int applied = appliedGen, from = skipBefore;
         final boolean ours = eng == appliedEngine;
         final SteveClip.Result r = eng.clipping((clipper, snap, push, answer) -> {
-            if (!steve) {
+            if (!Steve.on()) {
                 return SteveClip.clip(a, px, py, pz, delta.x, delta.y, delta.z, clipper, null, snap, 0, 0, Double.NaN);
             }
             final SeamShift.Plan pending = ours ? SeamShift.plan(eng.takeTeleports(applied), applied, from, Integer.MAX_VALUE) : null;
@@ -78,7 +77,7 @@ public final class SteveMove {
             return delta;
         }
         lastFloor = r.floor();
-        if (steve) {
+        if (Steve.on()) {
             RIDE.add(r.rec(p.tickCount));
             puppetBefore = r.puppet();
         }
@@ -117,25 +116,25 @@ public final class SteveMove {
         if (p == null) {
             return false;
         }
-        final WoofEngine eng = LatteDoomClient.engine();
+        final WoofEngine eng = Woof.engine();
         // not clipping(): that consumes the push meant for the next move
         return eng != null && eng.running() && SteveClip.holds(a, p.getX(), p.getY(), p.getZ(), dx, dz, minHeight, eng::clip);
     }
 
     private static LocalPlayer pinnedPlayer(FreeCamera.Anchor a, Entity e) {
-        return a != null && e instanceof LocalPlayer p && p == Minecraft.getInstance().player && Voidworld.inside(Minecraft.getInstance()) ? p : null;
+        return a != null && e instanceof LocalPlayer p && p == Minecraft.getInstance().player && LevelWorld.is(Minecraft.getInstance().level) ? p : null;
     }
 
     public static double cameraFoot(Entity e, double pt, double from, double to) {
         rideWho = null;
-        final WoofEngine eng = LatteDoomClient.engine();
+        final WoofEngine eng = Woof.engine();
         if (pinned == null || eng == null || !eng.running()) {
             framePin = null;
             return Mth.lerp(pt, from, to);
         }
         final WoofEngine.Pin pin = eng.pin();
         framePin = pin;
-        if (!steve || pin == null || e == null || e != Minecraft.getInstance().player) {
+        if (!Steve.on() || pin == null || e == null || e != Minecraft.getInstance().player) {
             return Mth.lerp(pt, from, to);
         }
         if (dead(pin.snap())) {
@@ -174,7 +173,7 @@ public final class SteveMove {
     static void tick(Minecraft mc, LocalPlayerKeys keys) {
         final FreeCamera.Anchor a = pinned;
         final LocalPlayer p = mc.player;
-        final WoofEngine eng = LatteDoomClient.engine();
+        final WoofEngine eng = Woof.engine();
         if (a == null || p == null || eng == null || !eng.running()) {
             return;
         }
@@ -191,7 +190,7 @@ public final class SteveMove {
             p.setXRot((float) FreeCamera.xRot(snap.playerPitch(snap.displayPlayer)));
         }
         final double bx = p.getX(), by = p.getY(), bz = p.getZ();
-        if (!steve) {
+        if (!Steve.on()) {
             RIDE.clear();
             if (marine >= 0 && marine < snap.numMobjs) {
                 final SeamShift.Plan plan = pending(eng, snap.gametic);
@@ -347,14 +346,14 @@ public final class SteveMove {
     private static final SteveButtons BUTTONS = new SteveButtons();
 
     static void postButtons(LocalPlayerKeys keys, boolean screen) {
-        final WoofEngine eng = LatteDoomClient.engine();
-        if (steve && eng != null && eng.running()) {
+        final WoofEngine eng = Woof.engine();
+        if (Steve.on() && eng != null && eng.running()) {
             eng.nativeApi().postHostButtons(screen ? BUTTONS.screen(keys.fire(), keys.use()) : BUTTONS.level(keys.fire(), keys.use()));
         }
     }
 
     static boolean dead(Snapshot s) {
-        if (!steve || s == null || s.gamestate != Snapshot.GS_LEVEL) {
+        if (!Steve.on() || s == null || s.gamestate != Snapshot.GS_LEVEL) {
             return false;
         }
         final int m = s.playerMobj(s.displayPlayer);
@@ -362,7 +361,7 @@ public final class SteveMove {
     }
 
     public static boolean deathHolds(Entity e) {
-        final WoofEngine eng = LatteDoomClient.engine();
+        final WoofEngine eng = Woof.engine();
         return e == Minecraft.getInstance().player && eng != null && eng.running() && dead(eng.snapshot());
     }
 
@@ -382,7 +381,7 @@ public final class SteveMove {
     }
 
     static void reset() {
-        steve = false;
+        Steve.on(false);
         BUTTONS.clear();
         pinned = null;
         handledTic = -1;

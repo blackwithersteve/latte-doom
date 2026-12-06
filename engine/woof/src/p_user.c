@@ -213,7 +213,7 @@ void P_MovePlayer (player_t* player)
   mo->angle += IntToFixed(cmd->angleturn);
   onground = mo->z <= mo->floorz;
 #ifdef LATTE_LIB
-  // LATTE: the host moves the player this tic (its angle and pitch stand); the player's own thrust rests
+  // LATTE: the host moves the player this tic
   extern boolean latte_host_latch(player_t *player);
   const boolean latte_host = latte_host_latch(player);
 #else
@@ -444,7 +444,7 @@ void P_PlayerThink (player_t* player)
 
 #ifdef LATTE_LIB
   extern void latte_replay_pitch(player_t *player);
-  latte_replay_pitch(player); // LATTE: a Latte replay's aim: the pitch the tic ends with, kept or put back
+  latte_replay_pitch(player); // LATTE: a Latte replay's aim
 #endif
 
   P_CalcHeight (player); // Determines view height and bobbing

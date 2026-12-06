@@ -13,6 +13,7 @@
 		"GuiStateAccess",
 		"HandMixin",
 		"LevelBlocksMixin",
+		"LevelPlacingMixin",
 		"LevelTapeMixin",
 		"MarineCameraMixin",
 		"MarineHudMixin",
@@ -27,6 +28,7 @@
 		"SteveBarsMixin",
 		"StandInNameMixin",
 		"SteveEscapeMixin",
+		"SteveHealthMixin",
 		"ThrowableShotMixin",
 		"TridentAccess",
 		"TurnMixin"

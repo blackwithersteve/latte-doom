@@ -206,7 +206,7 @@ public record DemoFile(String name, Path path, WadFile source, String lump, int 
                 } else if (lname.equals("CMDLINE")) {
                     line = Wish.words(text);
                 } else if (lname.equals("LATTE")) {
-                    aims = java.util.Arrays.copyOfRange(d, p + 1 + at, p + 1 + at + len);
+                    aims = ReplayStream.exact(java.util.Arrays.copyOfRange(d, p + 1 + at, p + 1 + at + len), tics);
                 }
             }
         }

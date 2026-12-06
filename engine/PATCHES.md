@@ -1,50 +1,48 @@
 # Changes to Woof
 
-`engine/woof` is Woof 16.0.0 (tag `woof_16.0.0`, see `WOOF-VERSION`), modified for Latte Doom in 2026. Each change is
-marked `LATTE` in the source, and most compile only with `LATTE_LIB`. Only the files the library build reads are
-included.
-
-The files in `engine/latte` take the place of `i_video.c`, `i_input.c`, `i_timer.c` and `i_exit.c`; `i_main.c` is left
-out.
+`engine/woof` is Woof 16.0.0 (`woof_16.0.0`), modified for Latte Doom in 2026. Changes are marked `LATTE`; most build
+only with `LATTE_LIB`. Only the files the library build reads are included. `engine/latte` replaces `i_video.c`,
+`i_input.c`, `i_timer.c` and `i_exit.c`; `i_main.c` is left out.
 
 | File | Change |
 |---|---|
-| `CMakeLists.txt` | `LATTE_LIB` option; with it no setup tool, man pages, desktop files or packaging |
-| `src/CMakeLists.txt` | `latte_doom` shared library with the platform files and console from `engine/latte`; with it no setup tool or install rules |
-| `src/d_iwad.c` | Base directory set by the host |
-| `src/d_main.c` | Game loop run by the host; view, weapon and status bar drawing left to the host; wipe timing; the bar over a demo the picker plays |
-| `src/d_net.c` | Per-tic state dump when `LATTE_DEMO_DUMP` is set |
-| `src/g_game.c` | Host input and weapon keys; messages copied to the console; console pause; block state after a load; recoil strength setting; Latte replays' aim in the demo's footer; a Latte replay's Steve each tic |
+| `CMakeLists.txt` | `LATTE_LIB`: the library alone |
+| `src/CMakeLists.txt` | `latte_doom` shared library with `engine/latte` |
+| `src/d_iwad.c` | Base directory from the host |
+| `src/d_main.c` | Loop run by the host; view, weapon and bar left to the host; wipe timing; demo bar |
+| `src/d_net.c` | Per-tic state dump (`LATTE_DEMO_DUMP`) |
+| `src/g_game.c` | Host input; console messages and pause; block state after a load; recoil strength; Latte replays |
 | `src/g_rewind.c` | Block state after a rewind |
-| `src/kf_memory.c` | The host's share of the state in each keyframe |
+| `src/kf_memory.c` | The host's state in keyframes |
 | `src/hu_crosshair.c` | Crosshair size |
 | `src/hu_crosshair.h` | Crosshair size |
-| `src/i_printf.c` | Log copied to the console |
-| `src/i_sound.c` | Sound and music start counters |
-| `src/m_cheat.c` | Cheat check exposed to the console |
-| `src/mn_menu.c` | Menu state, quit and shade exposed to the host |
-| `src/mn_setup.c` | HARDWARE tab; crosshair Size; Recoil Strength; Free Look's Direct + Auto; Demo recording (Latte or Compatible); setup state and settings exposed to the console |
-| `src/p_map.c` | Move queries for the host; `P_TryMove` results reported; Minecraft blocks as walls, floors and ceilings, and as cover from shots, missiles and explosions; Steve's aim and strike along a ray; Direct + Auto, as a Latte replay had it; a blast and a bullet marked for Steve's armour |
-| `src/p_mobj.h` | `latte_id` in `mobj_t`: the host's name for a thing, given by the export, so Steve's shots hit the thing they met |
-| `src/p_enemy.c` | Steve's pain and death cries handed to the host; the Archvile's flame marked for Steve's armour; a corpse raised for the pact ECHOES |
-| `src/p_inter.c` | Steve's shield, DOOM's weapons and ammunition as his resources, health and armour past DOOM's most by Steve's ranks, Steve's Minecraft armour's part of a hit, kills reported to the host; the pacts' heals, hurts and the killed that rise |
-| `src/p_mobj.c` | Host movement and pushes; Steve's moves in short steps so walk-over lines always trigger; pitch limit; block tops as floors; direct aiming kept while a Latte replay records; the pact THICK HIDES |
-| `src/p_pspr.c` | Direct + Auto, as a Latte replay had it; recoil strength |
+| `src/i_printf.c` | Log to the console |
+| `src/i_sound.c` | Sound and music counters |
+| `src/m_cheat.c` | Cheats for the console |
+| `src/mn_menu.c` | Menu state, quit and shade for the host |
+| `src/mn_setup.c` | HARDWARE tab; crosshair size; recoil strength; Direct + Auto; demo recording mode; settings for the console |
+| `src/p_map.c` | Move queries; Minecraft blocks as walls, floors, ceilings and cover; Steve's aim and strikes; Direct + Auto; hit kinds for Steve's armour |
+| `src/p_mobj.h` | `latte_id`, the host's thing id |
+| `src/p_enemy.c` | Steve's cries to the host; the Archvile's flame for Steve's armour; pact ECHOES |
+| `src/p_inter.c` | Steve's shield, resources, ranks and armour; kills to the host; pacts |
+| `src/p_mobj.c` | Host movement and pushes; Steve's short steps; pitch limit; block floors; replay aiming; pact THICK HIDES |
+| `src/p_pspr.c` | Direct + Auto; recoil strength |
 | `src/p_pspr.h` | Recoil strength |
-| `src/p_setup.c` | Level counter; Steve's pact for the level |
-| `src/p_spec.c` | An animation without its last picture, or with its pictures out of order, stays still |
-| `src/p_telept.c` | View interpolation kept across silent teleports; teleports reported to the host |
-| `src/p_tick.c` | Console pause; the risen of Steve's pact ECHOES |
-| `src/p_user.c` | Host turning; eye height under blocks; the recoil's decay stops at 0; a Latte replay's aim each tic |
-| `src/r_draw.c` | Fuzz style reported to the host |
-| `src/r_main.c` | Pitch limit; the frame's pitch kept for the host's view; automap walk without drawing |
+| `src/p_setup.c` | Level counter; the level's pact |
+| `src/p_sight.c` | Minecraft blocks block sight |
+| `src/p_spec.c` | Broken animation cycles stay still |
+| `src/p_telept.c` | Interpolation across silent teleports; teleports to the host |
+| `src/p_tick.c` | Console pause; pact ECHOES |
+| `src/p_user.c` | Host turning; eye height under blocks; recoil decay; replay aim |
+| `src/r_draw.c` | Fuzz style for the host |
+| `src/r_main.c` | Pitch limit; frame pitch for the host; automap walk without drawing |
 | `src/r_segs.c` | Automap walk without drawing |
-| `src/r_things.c` | Sprite, weapon and crosshair switches; Lock On Target left to the host's view |
-| `src/r_voxel.c` | Lock On Target left to the host's view |
+| `src/r_things.c` | Sprite, weapon and crosshair switches; lock on left to the host |
+| `src/r_voxel.c` | Lock on left to the host |
 | `src/s_sound.c` | Sound request counter |
-| `src/st_stuff.c` | Crosshair size setting |
-| `src/st_widgets.c` | Secret message copied to the console |
-| `src/v_video.c` | Screen shading that keeps the host's view; a patch drawn at any size |
-| `src/v_patch.c` | PNG palettes under 8 bits unpacked |
-| `src/v_video.h` | A patch drawn at any size |
-| `src/wi_stuff.c` | Steve's levels beside the intermission's lines; its wait for the altar and pact |
+| `src/st_stuff.c` | Crosshair size |
+| `src/st_widgets.c` | Secret message to the console |
+| `src/v_video.c` | Shading around the host's view; scaled patches |
+| `src/v_patch.c` | PNG palettes under 8 bits |
+| `src/v_video.h` | Scaled patches |
+| `src/wi_stuff.c` | Steve's tally, altar and pact |

@@ -1,5 +1,6 @@
 package com.blackwithersteve.lattedoom.mixin;
 
+import com.blackwithersteve.lattedoom.LevelGrid;
 import com.blackwithersteve.lattedoom.ReplayTape;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -15,5 +16,6 @@ public abstract class LevelTapeMixin {
         at = @At("HEAD"))
     private void lattedoom$tape(BlockPos pos, BlockState state, int flags, CallbackInfo ci) {
         ReplayTape.blockChanged((ClientLevel) (Object) this, pos, state);
+        LevelGrid.blockChanged((ClientLevel) (Object) this, pos, state);
     }
 }

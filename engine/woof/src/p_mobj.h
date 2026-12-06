@@ -415,7 +415,7 @@ typedef struct mobj_s
     // [FG] height of the sprite in pixels
     int actualheight;
 
-    int latte_id; // LATTE: the host's name for it from the first time the host sees it, 0 before
+    int latte_id; // LATTE: the host's id, 0 until the host sees it
 } mobj_t;
 
 // External declarations (fomerly in p_local.h) -- killough 5/2/98

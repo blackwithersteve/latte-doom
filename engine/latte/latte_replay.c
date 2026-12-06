@@ -7,8 +7,12 @@
 #include "d_player.h"
 #include "doomstat.h"
 #include "g_game.h"
+#include "i_printf.h"
+#include "m_random.h"
 #include "memio.h"
 #include "p_mobj.h"
+#include "p_tick.h"
+#include "r_state.h"
 #include "tables.h"
 
 #define VERSION 1
@@ -17,7 +21,10 @@
 #define HEAD 12
 #define ENTRY 5
 #define STEVE_SECTION 1 // head byte 5: Steve's records follow the aims
-#define REC_HEAD 8      // a record: its tic (4 bytes), its kind, 0, its count of ints (2 bytes)
+#define EXACT 2         // head byte 5: entry i is the demo's tic i
+#define SUMS 4          // head byte 5: a world sum per tic follows Steve's records
+#define REC_HEAD 8      // tic (4 bytes), kind, 0, int count (2 bytes)
+#define RULES 1         // head byte 6; 0: no block map
 
 extern boolean freelook, latte_direct_autoaim;
 extern int playback_tic;
@@ -32,8 +39,12 @@ typedef struct
 static aim_t *aims;
 static int count, cap;
 static boolean asked, loaded, taken, made;
-static int base = -1, written;
+static int base = -1, written, early;
 static int replay_auto;
+static unsigned *sums;
+static int sum_n, sum_cap;
+static int lost = -1, checked;
+static int rules_loaded, rules_made = RULES;
 
 static byte *steve;
 static size_t steve_len, steve_cap;
@@ -43,6 +54,7 @@ static int steve_tics;
 static int now_tic = -1;
 static size_t cursor[LATTE_REC_KINDS];
 static int last_drive = -1, boxes_made = -1, boxes_put = -1, boxes_applied = -2;
+static int blocks_tic = -1;
 static boolean carry_taken;
 static SDL_SpinLock mc_lock;
 static byte *mc_pending;
@@ -78,6 +90,15 @@ int latte_replay_recording(void)
     return Recording();
 }
 
+int latte_rules(void)
+{
+    if (loaded && (demoplayback || demorecording))
+    {
+        return rules_loaded;
+    }
+    return made && demorecording ? rules_made : RULES;
+}
+
 static boolean Playing(void)
 {
     return loaded && demoplayback;
@@ -93,7 +114,7 @@ boolean latte_replay_steve(void)
     return Recording() || latte_replay_steve_playing();
 }
 
-// PlayerSlope (p_user.c) for a pitch put back
+// p_user.c PlayerSlope
 static fixed_t Slope(int pitch)
 {
     return pitch ? -finetangent[(ANG90 - pitch) >> ANGLETOFINESHIFT] : 0;
@@ -123,6 +144,79 @@ static void SteveWant(size_t n)
 
 static unsigned kinds_seen;
 
+static void SumWant(int n)
+{
+    if (n > sum_cap)
+    {
+        sum_cap = MAX(n, sum_cap * 2 + 256);
+        sums = realloc(sums, sum_cap * sizeof(*sums));
+    }
+}
+
+static unsigned Mix(unsigned h, unsigned v)
+{
+    return (h ^ v) * 16777619u;
+}
+
+static unsigned Fold(unsigned h)
+{
+    return (h ^ h >> 8 ^ h >> 16 ^ h >> 24) & 0xff;
+}
+
+enum { SUM_RANDOM, SUM_PLAYER, SUM_THINGS, SUM_LEVEL };
+
+// a byte each: random numbers, player, things, level; never 0 (no sum)
+static unsigned WorldSum(void)
+{
+    unsigned part[4] = {2166136261u, 2166136261u, 2166136261u, 2166136261u};
+    part[SUM_RANDOM] = Mix(part[SUM_RANDOM], rng.rndindex);
+    for (int i = 0; i < NUMPRCLASS; i++)
+    {
+        if (i != pr_misc)
+        {
+            part[SUM_RANDOM] = Mix(part[SUM_RANDOM], (unsigned)rng.seed[i]);
+        }
+    }
+    part[SUM_LEVEL] = Mix(Mix(Mix(part[SUM_LEVEL], gamestate), gameepisode), gamemap);
+    if (gamestate == GS_LEVEL)
+    {
+        const player_t *p = &players[consoleplayer];
+        const int own[] = {p->health, p->armorpoints, p->armortype, p->readyweapon, p->pendingweapon, p->playerstate,
+                           p->killcount, p->itemcount, p->secretcount};
+        for (int i = 0; i < (int)arrlen(own); i++)
+        {
+            part[SUM_PLAYER] = Mix(part[SUM_PLAYER], own[i]);
+        }
+        for (int i = 0; i < NUMAMMO; i++)
+        {
+            part[SUM_PLAYER] = Mix(part[SUM_PLAYER], p->ammo[i]);
+        }
+        for (int i = 0; i < NUMWEAPONS; i++)
+        {
+            part[SUM_PLAYER] = Mix(part[SUM_PLAYER], p->weaponowned[i]);
+        }
+        for (const thinker_t *th = thinkercap.next; th != &thinkercap; th = th->next)
+        {
+            if (th->function.p1 == (actionf_p1)P_MobjThinker)
+            {
+                const mobj_t *mo = (const mobj_t *)th;
+                const int v[] = {mo->type, mo->x, mo->y, mo->z, mo->momx, mo->momy, mo->momz, (int)mo->angle, mo->health, mo->tics};
+                for (int i = 0; i < (int)arrlen(v); i++)
+                {
+                    part[SUM_THINGS] = Mix(part[SUM_THINGS], v[i]);
+                }
+            }
+        }
+        part[SUM_LEVEL] = Mix(part[SUM_LEVEL], leveltime);
+        for (int i = 0; i < numsectors; i++)
+        {
+            part[SUM_LEVEL] = Mix(Mix(part[SUM_LEVEL], sectors[i].floorheight), sectors[i].ceilingheight);
+        }
+    }
+    const unsigned sum = Fold(part[0]) | Fold(part[1]) << 8 | Fold(part[2]) << 16 | Fold(part[3]) << 24;
+    return sum ? sum : 1;
+}
+
 static void ForgetSteve(void)
 {
     kinds_seen = 0;
@@ -135,6 +229,7 @@ static void ForgetSteve(void)
     tic_at = drive_at = boxes_at = NULL;
     last_drive = boxes_made = boxes_put = -1;
     boxes_applied = -2;
+    blocks_tic = -1;
     carry_taken = false;
 }
 
@@ -194,7 +289,8 @@ static boolean IndexSteve(void)
 void latte_replay_load(const unsigned char *lump, int size)
 {
     loaded = taken = false;
-    count = 0;
+    count = sum_n = checked = 0;
+    lost = -1;
     ForgetSteve();
     latte_host_guard_reset();
     if (!lump || size < HEAD || memcmp(lump, "LTRP", 4) || lump[4] != VERSION)
@@ -215,6 +311,7 @@ void latte_replay_load(const unsigned char *lump, int size)
     }
     count = n;
     loaded = true;
+    rules_loaded = lump[6];
     const long long at = HEAD + (long long)n * ENTRY;
     if ((lump[5] & STEVE_SECTION) && at + 4 <= size)
     {
@@ -229,11 +326,43 @@ void latte_replay_load(const unsigned char *lump, int size)
             {
                 ForgetSteve();
             }
+            const long long sums_at = at + 4 + len;
+            const int tics = (lump[5] & SUMS) && sums_at + 4 <= size ? Int(lump + sums_at) : 0;
+            if (tics > 0 && sums_at + 4 + (long long)tics * 4 <= size)
+            {
+                SumWant(tics);
+                for (int i = 0; i < tics; i++)
+                {
+                    sums[i] = (unsigned)Int(lump + sums_at + 4 + i * 4);
+                }
+                sum_n = tics;
+            }
         }
     }
 }
 
-// p_mobj.c's P_UpdateDirectVerticalAiming: while recording, the player's own aim stays
+// from g_game.c G_BeginRecording
+void latte_replay_begun(void)
+{
+    loaded = taken = made = false;
+    base = -1;
+    written = early = count = sum_n = 0;
+    now_tic = -1;
+    ForgetSteve();
+    latte_host_restate();
+}
+
+int latte_replay_lost(void)
+{
+    return lost + 1;
+}
+
+int latte_replay_checked(void)
+{
+    return checked;
+}
+
+// from p_mobj.c P_UpdateDirectVerticalAiming
 void latte_replay_aiming(void)
 {
     if (Recording() || (loaded && demorecording))
@@ -267,7 +396,7 @@ boolean latte_replay_has(int kind)
     return latte_replay_steve_playing() && kind > 0 && kind < 32 && (kinds_seen >> kind & 1);
 }
 
-// the tic's next record of the kind: its count of ints, -1 when none is left
+// the tic's next record of kind: its int count, -1 when none
 int latte_replay_get(int kind, int *v, int most)
 {
     if (!latte_replay_steve_playing() || now_tic < 0 || now_tic >= steve_tics || kind <= 0 || kind >= LATTE_REC_KINDS)
@@ -300,7 +429,7 @@ int latte_replay_drive(void)
     return now_tic >= 0 && now_tic < steve_tics && drive_at[now_tic];
 }
 
-// Minecraft's bytes for each of its ticks, kept with the next tic; any thread
+// any thread; stored with the next tic
 void latte_replay_mc(const unsigned char *data, int len)
 {
     if (!data || len <= 0)
@@ -345,6 +474,10 @@ extern int latte_host_box_list(int *out);
 extern void latte_host_box_replay(const int *boxes, int n);
 extern void latte_host_carry_reset(void);
 extern void latte_host_boxes_latch(void);
+extern void latte_blocks_written(boolean first);
+extern void latte_blocks_replay(const int *rec, int ints);
+extern void latte_blocks_restart(void);
+extern void latte_blocks_quiet(void);
 
 void latte_replay_written(void)
 {
@@ -354,18 +487,28 @@ void latte_replay_written(void)
     }
     if (!Recording())
     {
+        early += base < 0 && demorecording && !demoplayback;
         return;
     }
-    if (base < 0)
+    const boolean first = base < 0;
+    if (first)
     {
-        base = playback_tic;
+        rules_made = taken ? rules_loaded : RULES;
+        base = playback_tic + early;
         count = taken ? MIN(count, base) : 0;
+        sum_n = taken ? MIN(sum_n, base) : 0;
         steve_len = taken && steve_loaded && base <= steve_tics ? (size_t)tic_at[base] : 0;
         boxes_put = steve_len ? 0 : -1;
         latte_host_restate();
         steve_loaded = false;
         loaded = false;
         P_UpdateDirectVerticalAiming();
+        Want(base);
+        for (; count < base; count++)
+        {
+            aims[count].pitch = 0;
+            aims[count].flags = 0;
+        }
     }
     const int i = base + written++;
     Want(i + 1);
@@ -374,6 +517,13 @@ void latte_replay_written(void)
     count = i + 1;
     made = true;
     now_tic = i;
+    SumWant(i + 1);
+    for (; sum_n < i; sum_n++)
+    {
+        sums[sum_n] = 0;
+    }
+    sums[i] = WorldSum();
+    sum_n = i + 1;
     const int drive = latte_host_drive_now();
     if (drive != last_drive)
     {
@@ -398,6 +548,7 @@ void latte_replay_written(void)
         latte_replay_put(LATTE_REC_CARRY, NULL, 0);
         carry_taken = false;
     }
+    latte_blocks_written(first);
     SDL_LockSpinlock(&mc_lock);
     for (size_t at = 0; at < mc_len; at += 65535)
     {
@@ -407,8 +558,61 @@ void latte_replay_written(void)
     SDL_UnlockSpinlock(&mc_lock);
 }
 
+static void Check(void)
+{
+    const int i = playback_tic - 1;
+    if (i < 0 || i >= sum_n || !sums[i])
+    {
+        return;
+    }
+    checked++;
+    const unsigned now = WorldSum(), differ = now ^ sums[i];
+    if (differ && lost < 0)
+    {
+        lost = i;
+        I_Printf(VB_WARNING, "latte replay: out of step at tic %d (%d:%02d):%s%s%s%s", i, i / TICRATE / 60, i / TICRATE % 60,
+                 differ & 0xff ? " random numbers" : "", differ & 0xff00 ? " player" : "", differ & 0xff0000 ? " things" : "",
+                 differ & 0xff000000 ? " level" : "");
+    }
+}
+
+static void Blocks(void)
+{
+    static int rec[5 + LATTE_BLOCK_BOXES * LATTE_BOX_INTS];
+    const int most = (int)arrlen(rec);
+    if (now_tic != blocks_tic + 1
+    )
+    {
+        latte_blocks_restart();
+        for (size_t at = 0; at < (size_t)tic_at[now_tic];)
+        {
+            const int kind = steve[at + 4], n = steve[at + 6] | steve[at + 7] << 8;
+            if (kind == LATTE_REC_BLOCK)
+            {
+                for (int i = 0; i < n && i < most; i++)
+                {
+                    rec[i] = Int(steve + at + REC_HEAD + i * 4);
+                }
+                latte_blocks_replay(rec, MIN(n, most));
+            }
+            at += REC_HEAD + (size_t)n * (kind == LATTE_REC_MC ? 1 : 4);
+        }
+        latte_blocks_quiet();
+    }
+    int n;
+    while ((n = latte_replay_get(LATTE_REC_BLOCK, rec, most)) >= 0)
+    {
+        latte_blocks_replay(rec, MIN(n, most));
+    }
+    blocks_tic = now_tic;
+}
+
 void latte_replay_read(void)
 {
+    if (Playing())
+    {
+        Check();
+    }
     if (!latte_replay_steve_playing())
     {
         return;
@@ -443,6 +647,7 @@ void latte_replay_read(void)
     {
         latte_host_carry_reset();
     }
+    Blocks();
     latte_host_boxes_latch();
 }
 
@@ -481,7 +686,7 @@ size_t latte_replay_footer(MEMFILE *stream)
     {
         return 0;
     }
-    byte head[HEAD] = {'L', 'T', 'R', 'P', VERSION, STEVE_SECTION, 0, 0};
+    byte head[HEAD] = {'L', 'T', 'R', 'P', VERSION, STEVE_SECTION | EXACT | SUMS, (byte)rules_made, 0};
     Put32(head + 8, count);
     mem_fwrite(head, 1, HEAD, stream);
     for (int i = 0; i < count; i++)
@@ -498,5 +703,17 @@ size_t latte_replay_footer(MEMFILE *stream)
     {
         mem_fwrite(steve, 1, steve_len, stream);
     }
-    return HEAD + (size_t)count * ENTRY + 4 + steve_len;
+    size_t size = HEAD + (size_t)count * ENTRY + 4 + steve_len;
+    if (head[5] & SUMS)
+    {
+        Put32(len, sum_n);
+        mem_fwrite(len, 1, 4, stream);
+        for (int i = 0; i < sum_n; i++)
+        {
+            Put32(len, (int)sums[i]);
+            mem_fwrite(len, 1, 4, stream);
+        }
+        size += 4 + (size_t)sum_n * 4;
+    }
+    return size;
 }

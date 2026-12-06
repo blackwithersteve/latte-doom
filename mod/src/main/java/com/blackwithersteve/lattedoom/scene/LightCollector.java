@@ -13,6 +13,8 @@ public final class LightCollector {
     private static final double FADE = 96;
 
     public final float[] place = new float[MOST * 4], colour = new float[MOST * 4];
+    /** x, y, z each; shadows trace from these, not from place. */
+    public final double[] where = new double[MOST * 3];
     /** Minecraft's light blocks: x, y, z, reach, red, green, blue each, map units. */
     public static volatile float[] minecraft = new float[0];
     /** Their glows: x, y, z, radius, red, green, blue each. */
@@ -30,7 +32,7 @@ public final class LightCollector {
     private final double[] sectorX, sectorY, sectorSize;
     private final int[] sideFirst, sideList;
     private int[] near = new int[1024];
-    private double[] found = new double[8 * 256];
+    private double[] found = new double[11 * 256];
     private int foundCount;
 
     public LightCollector(LevelData level, SpriteTable sprites, Art art) {
@@ -162,11 +164,11 @@ public final class LightCollector {
         for (int k = 0; k < foundCount; k++) {
             order[k] = k;
         }
-        Arrays.sort(order, (a, b) -> Double.compare(found[a * 8 + 7], found[b * 8 + 7]));
+        Arrays.sort(order, (a, b) -> Double.compare(found[a * 11 + 7], found[b * 11 + 7]));
         count = Math.min(MOST, foundCount);
-        final double cut = foundCount > MOST ? Math.min(FAR, found[order[MOST] * 8 + 7]) : FAR;
+        final double cut = foundCount > MOST ? Math.min(FAR, found[order[MOST] * 11 + 7]) : FAR;
         for (int k = 0; k < count; k++) {
-            final int at = order[k] * 8;
+            final int at = order[k] * 11;
             final double fade = Math.max(0, Math.min(1, (cut - found[at + 7]) / FADE));
             place[k * 4] = (float) found[at];
             place[k * 4 + 1] = (float) found[at + 1];
@@ -176,6 +178,9 @@ public final class LightCollector {
             colour[k * 4 + 1] = (float) (found[at + 5] * fade);
             colour[k * 4 + 2] = (float) (found[at + 6] * fade);
             colour[k * 4 + 3] = 1;
+            where[k * 3] = found[at + 8];
+            where[k * 3 + 1] = found[at + 9];
+            where[k * 3 + 2] = found[at + 10];
         }
     }
 
@@ -225,10 +230,10 @@ public final class LightCollector {
         if (far > FAR) {
             return;
         }
-        if (foundCount * 8 + 8 > found.length) {
+        if (foundCount * 11 + 11 > found.length) {
             found = Arrays.copyOf(found, found.length * 2);
         }
-        final int at = foundCount++ * 8;
+        final int at = foundCount++ * 11;
         found[at] = dx;
         found[at + 1] = dy;
         found[at + 2] = dz;
@@ -237,6 +242,9 @@ public final class LightCollector {
         found[at + 5] = g;
         found[at + 6] = b;
         found[at + 7] = far;
+        found[at + 8] = x;
+        found[at + 9] = y;
+        found[at + 10] = z;
     }
 
     private float[] colourOf(float[][] cache, int id, boolean wall, byte[] palette) {

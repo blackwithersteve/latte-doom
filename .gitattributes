@@ -6,4 +6,5 @@
 *.wad binary
 *.pk3 binary
 *.dll binary
+*.so binary
 engine/woof/** linguist-vendored

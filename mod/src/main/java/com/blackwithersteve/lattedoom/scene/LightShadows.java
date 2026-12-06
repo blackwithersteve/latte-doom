@@ -83,10 +83,10 @@ public final class LightShadows {
         return Math.max(0, Math.min(n - 1, (int) Math.floor(d / CELL)));
     }
 
-    public int collect(LightCollector lights, View view, Snapshot snap, int frac, float reachScale, float[] mcBlocks) {
+    public int collect(LightCollector lights, Snapshot snap, int frac, float reachScale, float[] mcBlocks) {
         total = 0;
         for (int i = 0; i < lights.count; i++) {
-            final double lx = view.x + lights.place[i * 4], ly = view.y + lights.place[i * 4 + 1], lz = view.z + lights.place[i * 4 + 2];
+            final double lx = lights.where[i * 3], ly = lights.where[i * 3 + 1], lz = lights.where[i * 3 + 2];
             final double reach = lights.place[i * 4 + 3] * reachScale;
             first[i] = total;
             stamp++;

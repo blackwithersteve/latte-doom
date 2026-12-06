@@ -150,11 +150,19 @@ static boolean P_CheckRange(mobj_t *actor, fixed_t range)
 {
   mobj_t *pl = actor->target;
 
+#ifdef LATTE_LIB
+  extern boolean latte_grid_walls(const mobj_t *t1, const mobj_t *t2);
+  extern boolean latte_host_beyond_reach(const mobj_t *actor, const mobj_t *target);
+#endif
   return  // killough 7/18/98: friendly monsters don't attack other friends
     pl && !(actor->flags & pl->flags & MF_FRIEND) &&
     (P_AproxDistance(pl->x-actor->x, pl->y-actor->y) <
      range) &&
-    P_CheckSight(actor, actor->target);
+    P_CheckSight(actor, actor->target)
+#ifdef LATTE_LIB
+    && !latte_grid_walls(actor, pl) && !latte_host_beyond_reach(actor, pl) // LATTE: no hit through a block or out of reach
+#endif
+    ;
 }
 
 //
@@ -1803,7 +1811,7 @@ static boolean P_HealCorpse(mobj_t* actor, int radius, statenum_t healstate, sfx
 }
 
 #ifdef LATTE_LIB
-// LATTE: a corpse the pact ECHOES raises where it lies, as an Archvile raises one, when there is room
+// LATTE: the pact ECHOES raises a corpse
 boolean latte_raise(mobj_t *corpse)
 {
   if (!(corpse->flags & MF_CORPSE) || corpse->tics != -1 || corpse->info->raisestate == S_NULL)
@@ -2153,6 +2161,14 @@ void A_PainShootSkull(mobj_t *actor, angle_t angle)
   x = actor->x + FixedMul(prestep, finecosine[an]);
   y = actor->y + FixedMul(prestep, finesine[an]);
   z = actor->z + 8*FRACUNIT;
+
+#ifdef LATTE_LIB
+  {
+    extern boolean latte_grid_spit(const mobj_t *actor, fixed_t x, fixed_t y, fixed_t z, fixed_t radius, fixed_t height);
+    if (latte_grid_spit(actor, x, y, z, mobjinfo[MT_SKULL].radius, mobjinfo[MT_SKULL].height))
+      return; // LATTE: no lost soul through or into blocks
+  }
+#endif
 
   if (comp[comp_skull])   // killough 10/98: compatibility-optioned
     newmobj = P_SpawnMobj(x, y, z, MT_SKULL);                     // phares

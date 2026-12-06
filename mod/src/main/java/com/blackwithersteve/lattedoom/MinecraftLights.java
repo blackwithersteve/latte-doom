@@ -1,7 +1,10 @@
 package com.blackwithersteve.lattedoom;
 
+import com.blackwithersteve.lattedoom.engine.Snapshot;
+import com.blackwithersteve.lattedoom.engine.WoofEngine;
 import com.blackwithersteve.lattedoom.scene.FreeCamera;
 import com.blackwithersteve.lattedoom.scene.LightCollector;
+import com.blackwithersteve.lattedoom.scene.LightSeat;
 import com.blackwithersteve.lattedoom.scene.LightShadows;
 import com.blackwithersteve.lattedoom.scene.LightTable;
 import net.minecraft.client.Minecraft;
@@ -30,14 +33,16 @@ final class MinecraftLights {
     private static final float[] NONE = new float[0];
     private static final int[] KEYS = {0, 1, 2, 3, 6, 4};
     private static final Map<Block, float[]> COLOURS = new HashMap<>();
+    private static final double[] SEAT = new double[3];
+    private static LightSeat seats;
 
     private MinecraftLights() {
     }
 
     static void tick(Minecraft mc) {
-        final FreeCamera.Anchor a = ReplayView.lit() != null ? ReplayView.anchor() : SteveMode.anchor();
+        final FreeCamera.Anchor a = ReplayView.lit() != null ? ReplayView.anchor() : Steve.anchor();
         final ClientLevel level = mc.level;
-        if (a == null || level == null || mc.player == null || !Voidworld.inside(mc)) {
+        if (a == null || level == null || mc.player == null || !LevelWorld.is(mc.level)) {
             LightCollector.minecraft = NONE;
             LightCollector.glows = NONE;
             LightCollector.shapes = NONE;
@@ -48,6 +53,14 @@ final class MinecraftLights {
         final int cx = seen != null ? (int) Math.floor(seen[0] / 16) : mc.player.chunkPosition().x();
         final int cz = seen != null ? (int) Math.floor(seen[2] / 16) : mc.player.chunkPosition().z();
         final boolean walling = WorldPass.shadows && WorldPass.lights > 0;
+        final WoofEngine engine = Woof.engine();
+        final WoofEngine.Scene scene = engine == null || !engine.running() ? null : engine.scene();
+        final Snapshot snap = scene == null ? null : engine.snapshot();
+        final boolean seated = snap != null && snap.gamestate == Snapshot.GS_LEVEL && snap.epoch == scene.level().epoch
+            && snap.numSectors == scene.level().numSectors;
+        if (seated && (seats == null || seats.level() != scene.level())) {
+            seats = new LightSeat(scene.level());
+        }
         final BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         int n = 0, walls = 0;
         for (int x = cx - CHUNKS; x <= cx + CHUNKS; x++) {
@@ -93,9 +106,15 @@ final class MinecraftLights {
                                     boxes = Arrays.copyOf(boxes, boxes.length * 2);
                                 }
                                 final float[] c = colour(state);
-                                found[n * 7] = (float) a.mapX(wx + 0.5);
-                                found[n * 7 + 1] = (float) a.mapY(wz + 0.5);
-                                found[n * 7 + 2] = (float) a.mapZ(wy + 0.5);
+                                SEAT[0] = a.mapX(wx + 0.5);
+                                SEAT[1] = a.mapY(wz + 0.5);
+                                SEAT[2] = a.mapZ(wy + 0.5);
+                                if (seated) {
+                                    seats.seat(snap, BlockPos.asLong(wx, wy, wz), SEAT[0], SEAT[1], SEAT[2], SEAT);
+                                }
+                                found[n * 7] = (float) SEAT[0];
+                                found[n * 7 + 1] = (float) SEAT[1];
+                                found[n * 7 + 2] = (float) SEAT[2];
                                 found[n * 7 + 3] = (float) (emission * UNITS_PER_LEVEL * c[3]);
                                 System.arraycopy(c, 0, found, n * 7 + 4, 3);
                                 final var shape = state.getShape(level, at.set(wx, wy, wz));
@@ -120,6 +139,9 @@ final class MinecraftLights {
                     }
                 }
             }
+        }
+        if (seated) {
+            seats.turn();
         }
         LightCollector.minecraft = Arrays.copyOf(found, n * 7);
         LightCollector.glows = Arrays.copyOf(glow, n * 7);

@@ -47,7 +47,7 @@ void latte_demo_action(int action)
     } while (!SDL_CompareAndSwapAtomicInt(&pending, old, old | 1 << action));
 }
 
-// on the engine thread before the tic, as Woof's own keys act
+// engine thread, before the tic
 void latte_demo_apply(void)
 {
     const int got = SDL_SetAtomicInt(&pending, 0);
@@ -114,7 +114,7 @@ static int Width(const char *s)
     return w;
 }
 
-// x across the whole screen, as V_FillRect takes it; Woof's menu strings stop at 320
+// x across the whole screen, as V_FillRect takes it
 static int Text(int x, int y, byte *cr, const char *s)
 {
     for (; *s; s++)

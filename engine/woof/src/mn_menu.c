@@ -3596,7 +3596,7 @@ boolean MN_MenuIsShaded(void)
 }
 
 #ifdef LATTE_LIB
-int latte_menu_state(void) // LATTE: where the menu stands (latte_api.h LATTE_MENU_* bits)
+int latte_menu_state(void) // LATTE: where the menu stands (LATTE_MENU_* bits)
 {
     extern int latte_setup_state(void);
     if (!menuactive)

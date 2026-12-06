@@ -51,7 +51,7 @@ typedef struct
 #define RING_SIZE 512
 static latte_event_t ring[RING_SIZE];
 static atomic_uint ring_head;
-static atomic_uint ring_tail; // single consumer: only the engine thread drains, without the lock
+static atomic_uint ring_tail; // single consumer: the engine thread, no lock
 static SDL_SpinLock ring_lock;
 
 static void RingPush(int type, int a, int b)
@@ -305,7 +305,7 @@ void I_UpdateGamepadDevice(boolean gamepad_input)
     MN_UpdateAllGamepadItems();
 }
 
-// one "None" per index up to joy_device: the menu reads strings[joy_device]
+// the menu reads strings[joy_device]
 const char **I_GamepadDeviceList(void)
 {
     joy_device = CLAMP(joy_device, 0, 255);

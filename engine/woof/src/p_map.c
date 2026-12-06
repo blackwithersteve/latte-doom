@@ -83,7 +83,7 @@ line_t        *ceilingline;
 line_t        *blockline;    // killough 8/11/98: blocking linedef
 
 #ifdef LATTE_LIB
-extern boolean latte_query; // LATTE: a collision query is asking (latte_query_move): no pickups, kills or special lines
+extern boolean latte_query; // LATTE: a collision query is asking: no pickups, kills or special lines
 #define LATTE_QUERYING latte_query
 #else
 #define LATTE_QUERYING 0
@@ -580,6 +580,9 @@ static boolean PIT_CheckThing(mobj_t *thing) // killough 3/26/98: make static
       // A flying skull is smacking something.
       // Determine damage amount, and the skull comes to a dead stop.
 
+      if (LATTE_QUERYING) // LATTE: a query stops no skull
+        return false;
+
       int damage = ((P_Random(pr_skullfly)%8)+1)*tmthing->info->damage;
 
       P_DamageMobj (thing, tmthing, tmthing, damage);
@@ -625,6 +628,8 @@ static boolean PIT_CheckThing(mobj_t *thing) // killough 3/26/98: make static
 	  return true;
 	else
 	  {
+	    if (LATTE_QUERYING) // LATTE: a query turns no bouncer
+	      return false;
 	    tmthing->momx = -tmthing->momx;
 	    tmthing->momy = -tmthing->momy;
 	    if (!(tmthing->flags & MF_NOGRAVITY))
@@ -811,7 +816,7 @@ boolean P_CheckPosition(mobj_t *thing, fixed_t x, fixed_t y)
     return true;
 
 #ifdef LATTE_LIB
-  // LATTE: Minecraft's blocks are walls to the marine, none deeper than the marine already is
+  // LATTE: Minecraft's blocks are walls to the marine
   {
     extern mobj_t *latte_box_mo;
     extern boolean latte_box_blocks(mobj_t *thing, fixed_t x, fixed_t y);
@@ -862,8 +867,11 @@ boolean P_CheckPosition(mobj_t *thing, fixed_t x, fixed_t y)
   {
     extern mobj_t *latte_box_mo;
     extern boolean latte_box_heights(mobj_t *thing, fixed_t x, fixed_t y, fixed_t *floorz, fixed_t *ceilingz);
+    extern void latte_grid_heights(const mobj_t *thing, fixed_t x, fixed_t y, fixed_t *floorz, fixed_t *ceilingz,
+                                   fixed_t *dropoffz);
     if (thing == latte_box_mo && latte_box_heights(thing, x, y, &tmfloorz, &tmceilingz))
       tmunstuck = false;
+    latte_grid_heights(thing, x, y, &tmfloorz, &tmceilingz, &tmdropoffz); // LATTE: the level's blocks to every other thing
   }
 #endif
 
@@ -871,7 +879,7 @@ boolean P_CheckPosition(mobj_t *thing, fixed_t x, fixed_t y)
 }
 
 #ifdef LATTE_LIB
-// LATTE: would P_TryMove let the thing go to (x, y) from where it stands (dropoff allowed, as P_XYMovement asks)?
+// LATTE: would P_TryMove let the thing go to (x, y)? Dropoffs allowed
 // P_CheckPosition and P_TryMove's own tests, word for word, with nothing picked up, killed or collected on the way.
 // tmfloorz and tmceilingz are the spot's floor and ceiling after it.
 static boolean latte_query_tests(mobj_t *thing, fixed_t x, fixed_t y)
@@ -1824,7 +1832,7 @@ fixed_t P_AimLineAttack(mobj_t *t1,angle_t angle,fixed_t distance,int mask)
     topslope = t1->player->slope + 1;
     bottomslope = t1->player->slope - 1;
 #ifdef LATTE_LIB
-    if (latte_aim_auto()) // LATTE: Direct + Auto looks 35 degrees either side of the crosshair, as GZDoom
+    if (latte_aim_auto()) // LATTE: Direct + Auto looks 35 degrees each side, as GZDoom
     {
       topslope = LatteSlope(t1->player->pitch + 35 * ANG1);
       bottomslope = LatteSlope(t1->player->pitch - 35 * ANG1);
@@ -1852,7 +1860,7 @@ fixed_t P_AimLineAttack(mobj_t *t1,angle_t angle,fixed_t distance,int mask)
 }
 
 #ifdef LATTE_LIB
-// LATTE: Direct Aim's search; under Direct + Auto, the found target's slope
+// LATTE: Direct Aim's search, Direct + Auto's target
 fixed_t latte_crosshair_slope(mobj_t *mo, int mask)
 {
   fixed_t slope = P_AimLineAttack(mo, mo->angle, 16*64*FRACUNIT, mask | CROSSHAIR_AIM);
@@ -1863,7 +1871,7 @@ fixed_t latte_crosshair_slope(mobj_t *mo, int mask)
   return linetarget && latte_aim_auto() ? slope : mo->player->slope;
 }
 
-// LATTE: the thing a ray from the player's eye meets first within range, as Woof aims, or NULL (a wall first)
+// LATTE: the first thing on the eye's ray, NULL behind a wall
 mobj_t *latte_ray_target(mobj_t *mo, angle_t angle, int pitch, fixed_t eye, fixed_t range)
 {
   mobj_t *const keep = linetarget;
@@ -1883,7 +1891,7 @@ mobj_t *latte_ray_target(mobj_t *mo, angle_t angle, int pitch, fixed_t eye, fixe
   return hit;
 }
 
-// LATTE: the player's hit along that ray, as P_LineAttack's: the first thing or wall on it
+// LATTE: the player's hit along that ray
 void latte_ray_strike(mobj_t *mo, angle_t angle, int pitch, fixed_t eye, fixed_t range, int damage)
 {
   const int fine = angle >> ANGLETOFINESHIFT;
@@ -2164,6 +2172,11 @@ boolean PIT_RadiusAttack(mobj_t *thing)
 
   if (dist < 0)
     dist = 0;
+
+#ifdef LATTE_LIB
+  extern int latte_host_blast_gap(const mobj_t *spot, const mobj_t *thing);
+  dist = MAX(dist, latte_host_blast_gap(bombspot, thing)); // LATTE: a blast above or under Steve is that much farther
+#endif
 
   if (dist >= bombdistance)
     return true;  // out of range

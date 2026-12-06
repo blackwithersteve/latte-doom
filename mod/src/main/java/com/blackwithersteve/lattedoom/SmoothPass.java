@@ -61,7 +61,7 @@ final class SmoothPass {
             return targetView;
         } catch (RuntimeException e) {
             broken = true;
-            LatteDoomClient.LOG.warn("Smooth Pixel Scaling's pass failed; the picture is shown nearest from now on", e);
+            Latte.LOG.warn("Smooth Pixel Scaling's pass failed; the picture is shown nearest from now on", e);
             return null;
         }
     }

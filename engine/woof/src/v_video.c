@@ -667,7 +667,7 @@ void V_DrawPatchTranslated(int x, int y, patch_t *patch, byte* xlat)
 }
 
 // Used to apply a mouse hover 'highlight' on translated menu entries
-// LATTE: a patch drawn `size` times as large about the middle V_DrawPatchTranslated gives it
+// LATTE: a patch scaled by size about its middle
 void V_DrawPatchSized(int x, int y, patch_t *patch, byte *xlat, fixed_t size)
 {
     const int width = SHORT(patch->width), height = SHORT(patch->height);
@@ -1118,7 +1118,7 @@ void V_Init(void)
     lastfrac = frac = 0;
     step = video.xstep;
 #ifdef LATTE_LIB
-    // LATTE: columns the frame skips, marked here and given their neighbours' entries below
+    // LATTE: columns the frame skips, marked here, filled below
     boolean latte_fill = true;
     if (latte_fill)
     {
@@ -1143,7 +1143,7 @@ void V_Init(void)
     x2lookup[video.unscaledw - 1] = video.width - 1;
     x1lookup[video.unscaledw] = x2lookup[video.unscaledw] = video.width;
 #ifdef LATTE_LIB
-    if (latte_fill) // LATTE: a skipped column starts at the next one's start, ends at the previous one's end
+    if (latte_fill) // LATTE: a skipped column starts at the next one's start
     {
         for (int i = video.unscaledw - 1; i > 0; i--)
         {

@@ -734,7 +734,7 @@ void latte_console_drain(void)
         Execute(line);
         if ((gameaction != action && Moves(gameaction)) || (sendreload && !reload) || (menuactive && !menu))
         {
-            // lift the pause: G_Ticker skips the restart ticcmd while paused
+            // G_Ticker skips the restart ticcmd while paused
             latte_console_down = false;
             console_away++;
         }

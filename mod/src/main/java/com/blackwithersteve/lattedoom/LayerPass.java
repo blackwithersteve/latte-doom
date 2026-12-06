@@ -93,7 +93,7 @@ final class LayerPass {
             return targetView;
         } catch (RuntimeException e) {
             broken = true;
-            LatteDoomClient.LOG.warn("the DOOM screen's GPU layer failed; the CPU path from now on", e);
+            Latte.LOG.warn("the DOOM screen's GPU layer failed; the CPU path from now on", e);
             return null;
         }
     }

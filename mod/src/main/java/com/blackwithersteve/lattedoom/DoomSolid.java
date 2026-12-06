@@ -48,7 +48,7 @@ public final class DoomSolid {
         @Override
         public void damage(int id, int doomDamage) {
             Minecraft.getInstance().execute(() -> {
-                final WoofEngine eng = LatteDoomClient.engine();
+                final WoofEngine eng = Woof.engine();
                 if (eng != null && eng.running()) {
                     eng.nativeApi().postHostDamage(id, doomDamage);
                 }
@@ -64,8 +64,8 @@ public final class DoomSolid {
     }
 
     static void update() {
-        final WoofEngine eng = LatteDoomClient.engine();
-        final FreeCamera.Anchor a = SteveMode.anchor();
+        final WoofEngine eng = Woof.engine();
+        final FreeCamera.Anchor a = Steve.anchor();
         final WoofEngine.Scene scene = eng == null || !eng.running() ? null : eng.scene();
         if (a == null || scene == null) {
             state = null;
@@ -164,7 +164,7 @@ public final class DoomSolid {
     public static void pick(Minecraft mc) {
         final State st = state;
         final LocalPlayer p = mc.player;
-        if (st == null || p == null || !SteveMode.on() || p.isSpectator()) {
+        if (st == null || p == null || !Steve.on() || p.isSpectator()) {
             return;
         }
         final Snapshot snap = st.engine.snapshot();

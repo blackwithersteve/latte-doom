@@ -37,7 +37,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
-public final class WoofScreen extends Screen {
+public final class WoofScreen extends Screen implements DoomScreen {
     private static final int REDRAW_HZ = 120;
     private static final Identifier FRAME = Identifier.fromNamespaceAndPath("lattedoom", "frame");
     private final WoofEngine engine;
@@ -116,8 +116,8 @@ public final class WoofScreen extends Screen {
             MarineConsole.hide();
         }
         engine.setDisplayHz(0);
-        engine.setBareBase(SteveMode.on() ? SteveHud.BARE : 0);
-        engine.setMarkOldView(SteveMode.on());
+        engine.setBareBase(Steve.on() ? SteveHud.BARE : 0);
+        engine.setMarkOldView(Steve.on());
         engine.levelShown(0, 0);
         frozen = false;
         GLFW.glfwSetInputMode(Minecraft.getInstance().getWindow().handle(),
@@ -153,7 +153,8 @@ public final class WoofScreen extends Screen {
         return false;
     }
 
-    boolean aspectCorrect() {
+    @Override
+    public boolean aspectCorrect() {
         return aspectCorrect;
     }
 
@@ -192,8 +193,8 @@ public final class WoofScreen extends Screen {
             g.centeredText(this.font, "Booting Woof...", this.width / 2, this.height / 2, 0xFFFFFFFF);
             return;
         }
-        LatteDoomClient.chooseStartView();
-        final WorldPass pass = LatteDoomClient.worldPass();
+        Woof.chooseStartView();
+        final WorldPass pass = Woof.worldPass();
         final boolean ours = engine.ownView() && pass != null && pass.failure() == null;
         if (ours) {
             engine.setDisplayHz(REDRAW_HZ);
@@ -272,8 +273,8 @@ public final class WoofScreen extends Screen {
                 } else if (drawn) {
                     blit(g, smoothedLevel(pass.picture(), shownW, shownH, frameOver), x, y, destW, destH);
                 } else if (pass.failure() != null) {
-                    LatteDoomClient.followHardware();
-                    LatteDoomClient.chat("the world pass failed (" + pass.failure() + "); back to Woof's view");
+                    Woof.followHardware();
+                    Latte.chat("the world pass failed (" + pass.failure() + "); back to Woof's view");
                 }
             }
             if (melting && frozen && mixed == null && pass.frozen() != null) {
@@ -485,7 +486,7 @@ public final class WoofScreen extends Screen {
             return true;
         }
         if (event.key() == GLFW.GLFW_KEY_F12) {
-            LatteDoomClient.setSoftware(LatteDoomClient.hardware());
+            Woof.setSoftware(Woof.hardware());
             displayRate();
             return true;
         }

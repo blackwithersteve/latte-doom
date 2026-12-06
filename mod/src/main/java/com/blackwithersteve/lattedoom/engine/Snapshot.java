@@ -204,6 +204,7 @@ public final class Snapshot {
     public int playerState(int p) { return d[playerBase + p * PLAYER_STRIDE + 14]; }
     public int playerDamageCount(int p) { return d[playerBase + p * PLAYER_STRIDE + 15]; }
     public int playerBonusCount(int p) { return d[playerBase + p * PLAYER_STRIDE + 16]; }
+    public int playerArmorType(int p) { return d[playerBase + p * PLAYER_STRIDE + 31] >>> 24 & 3; }
 
     public int[] viewAt(int player, int frac) {
         final int mo = playerMobj(player);

@@ -133,7 +133,7 @@ final class WipePass {
             return targetView;
         } catch (RuntimeException e) {
             broken = true;
-            LatteDoomClient.LOG.warn("Woof's wipe over our view failed on the GPU; it shows as before from now on", e);
+            Latte.LOG.warn("Woof's wipe over our view failed on the GPU; it shows as before from now on", e);
             return null;
         }
     }

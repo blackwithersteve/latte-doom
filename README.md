@@ -1,18 +1,30 @@
 # Latte Doom
 
-The Woof DOOM source port running inside Minecraft, drawn as the world. Minecraft 26.2, Fabric, Windows x64.
+The Woof DOOM source port running inside Minecraft, drawn as the world. Minecraft 26.2, Fabric, Windows and Linux x64.
 
 ## Building
 
-MSYS2 with `mingw-w64-x86_64-gcc`, `cmake`, `ninja`, `sdl3`, `openal` and `libsndfile`, and JDK 25. In an MSYS2 MINGW64
-shell:
+Both engine libraries, then the mod.
+
+Windows, in an MSYS2 MINGW64 shell with `mingw-w64-x86_64-gcc`, `cmake`, `ninja`, `sdl3`, `openal` and `libsndfile`:
 
 ```
 engine/build.sh
-cd mod && ./gradlew build
 ```
 
-The jar is written to `mod/build/libs/`.
+Linux, in Ubuntu 22.04 or WSL 2. The libraries are linked in; it runs on glibc 2.35 or newer:
+
+```
+sudo engine/linux/packages.sh
+engine/linux/deps.sh
+engine/linux/build.sh
+```
+
+The mod, with JDK 25:
+
+```
+cd mod && ./gradlew build
+```
 
 ## License
 

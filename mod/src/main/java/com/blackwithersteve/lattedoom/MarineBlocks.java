@@ -43,7 +43,7 @@ final class MarineBlocks {
     }
 
     static void tick(Minecraft mc) {
-        final WoofEngine eng = LatteDoomClient.engine();
+        final WoofEngine eng = Woof.engine();
         if (eng == null || !eng.running()) {
             last = null;
             lastEpoch = Integer.MIN_VALUE;
@@ -65,12 +65,12 @@ final class MarineBlocks {
                 }
             }
         }
-        final FreeCamera.Anchor a = SteveMode.anchor();
+        final FreeCamera.Anchor a = Steve.anchor();
         final Snapshot s = eng.snapshot();
         final LocalPlayer p = mc.player;
-        if (a == null || s == null || s.gamestate != Snapshot.GS_LEVEL || s.demoPlayback || s.epoch != SteveMode.anchorEpoch()
-            || p == null || !p.isAlive() || mc.level == null || !Voidworld.inside(mc)
-            || !BlockRule.blocksStand(LatteDoomClient.hardware(), eng.ownView())) {
+        if (a == null || s == null || s.gamestate != Snapshot.GS_LEVEL || s.demoPlayback || s.epoch != Steve.anchorEpoch()
+            || p == null || !p.isAlive() || mc.level == null || !LevelWorld.is(mc.level)
+            || !BlockRule.blocksStand(Woof.hardware(), eng.ownView())) {
             HOLD.down();
             post(eng, -1, new int[0]);
             return;
@@ -90,7 +90,7 @@ final class MarineBlocks {
             final AABB b = boxes.get(i);
             world[i] = new double[] {b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ};
         }
-        final boolean[] keep = HOLD.stand(world, p.getX(), p.getY(), p.getZ(), p.getDimensions(Pose.STANDING).width() / 2.0F, !SteveMode.on());
+        final boolean[] keep = HOLD.stand(world, p.getX(), p.getY(), p.getZ(), p.getDimensions(Pose.STANDING).width() / 2.0F, !Steve.on());
         if (HOLD.held()) {
             final List<AABB> kept = new ArrayList<>();
             for (int i = 0; i < keep.length; i++) {

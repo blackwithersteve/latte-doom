@@ -25,7 +25,7 @@ final class DemoBar {
 
     private static boolean playing() {
         final WoofEngine e = engine;
-        final Snapshot s = e == null || !e.running() || e != LatteDoomClient.engine() ? null : e.snapshot();
+        final Snapshot s = e == null || !e.running() || e != Woof.engine() ? null : e.snapshot();
         return s != null && s.demoPlayback;
     }
 
@@ -79,7 +79,7 @@ final class DemoBar {
         if (engine == null) {
             return;
         }
-        if (!engine.running() || engine != LatteDoomClient.engine()) {
+        if (!engine.running() || engine != Woof.engine()) {
             engine = null;
         } else if (shown && System.currentTimeMillis() > shownUntil) {
             show(false);

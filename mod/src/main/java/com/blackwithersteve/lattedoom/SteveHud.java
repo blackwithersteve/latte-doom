@@ -48,13 +48,13 @@ public final class SteveHud {
     }
 
     private static Snapshot steveSnapshot(boolean ownView) {
-        final WoofEngine e = LatteDoomClient.engine();
-        return !SteveMode.on() || e == null || !e.running() || ownView && !e.ownView()
-            || Minecraft.getInstance().gui.screen() instanceof WoofScreen ? null : e.snapshot();
+        final WoofEngine e = Woof.engine();
+        return !Steve.on() || e == null || !e.running() || ownView && !e.ownView()
+            || Minecraft.getInstance().gui.screen() instanceof DoomScreen ? null : e.snapshot();
     }
 
     public static boolean levelInWorld() {
-        return SteveMode.pinned() && !(Minecraft.getInstance().gui.screen() instanceof WoofScreen);
+        return Steve.pinned() && !(Minecraft.getInstance().gui.screen() instanceof DoomScreen);
     }
 
     public static boolean hidesHand() {
@@ -62,8 +62,8 @@ public final class SteveHud {
     }
 
     static void tick(Minecraft mc) {
-        final WoofEngine e = LatteDoomClient.engine();
-        if (e == null || !e.running() || !SteveMode.on() || mc.gui.screen() instanceof WoofScreen) {
+        final WoofEngine e = Woof.engine();
+        if (e == null || !e.running() || !Steve.on() || mc.gui.screen() instanceof DoomScreen) {
             return;
         }
         final WoofEngine.Frame f = e.frame();
@@ -73,13 +73,13 @@ public final class SteveHud {
     static void drawLayer(GuiGraphicsExtractor g) {
         final boolean menuUp = Minecraft.getInstance().gui.screen() instanceof SteveMenuScreen;
         final boolean whole = screen();
-        final WoofEngine e = LatteDoomClient.engine();
+        final WoofEngine e = Woof.engine();
         final WoofEngine.Frame f = e == null ? null : e.frame();
         final Snapshot s = e == null ? null : e.snapshot();
         if (f == null || s == null) {
             return;
         }
-        final WipeCut cut = f.wipe() != null && e.ownView() && SteveMode.on() ? new WipeCut(f.wipe()) : null;
+        final WipeCut cut = f.wipe() != null && e.ownView() && Steve.on() ? new WipeCut(f.wipe()) : null;
         final boolean wiping = cut != null && (whole || active() && s.videoWidth == f.width() && s.videoHeight == f.height());
         if (!wiping) {
             frozen = false;
@@ -133,7 +133,7 @@ public final class SteveHud {
             device.createCommandEncoder().copyTextureToTexture(main.getColorTexture(), shot, 0, 0, 0, 0, 0, main.width, main.height);
             return true;
         } catch (RuntimeException ex) {
-            LatteDoomClient.LOG.warn("keeping Steve's picture for Woof's wipe failed; his old view cuts", ex);
+            Latte.LOG.warn("keeping Steve's picture for Woof's wipe failed; his old view cuts", ex);
             return false;
         }
     }
@@ -156,7 +156,7 @@ public final class SteveHud {
     }
 
     static int[] drawMenuLayer(GuiGraphicsExtractor g) {
-        final WoofEngine e = LatteDoomClient.engine();
+        final WoofEngine e = Woof.engine();
         final WoofEngine.Frame f = e == null ? null : e.frame();
         final Snapshot s = e == null ? null : e.snapshot();
         if (f == null || s == null) {

@@ -30,8 +30,6 @@ import java.util.UUID;
 
 final class SteveMode {
     static final String IN_BLOCK = "the marine stands inside a block";
-    private static FreeCamera.Anchor anchor;
-    private static int anchorEpoch;
     private static ResourceKey<Level> anchorLevel;
     private static int clearedEpoch = Integer.MIN_VALUE;
     private static double holdX, holdY, holdZ;
@@ -40,10 +38,13 @@ final class SteveMode {
     private static boolean overlay;
     private static boolean relightTold;
     private static final Matrix4f MAP_TO_WORLD = new Matrix4f().set(FreeCamera.mapToWorld());
-
-    static boolean on() {
-        return SteveMove.steve;
-    }
+    // called on the server thread; the engine is the client thread's
+    private static final SteveVitals.Doom MEND = (epoch, kind, amount) -> Minecraft.getInstance().execute(() -> {
+        final WoofEngine eng = Woof.engine();
+        if (eng != null && eng.running()) {
+            eng.nativeApi().postHostMend(epoch, kind, amount);
+        }
+    });
 
     static String enter(WoofEngine engine) {
         final LocalPlayer p = Minecraft.getInstance().player;
@@ -53,17 +54,17 @@ final class SteveMode {
             return why;
         }
         final int marine = snap.playerMobj(snap.displayPlayer);
-        if (anchor == null || anchorEpoch != snap.epoch) {
+        if (Steve.anchor() == null || Steve.anchorEpoch() != snap.epoch) {
             pin(p, snap);
         }
-        SteveMove.toMarine(Minecraft.getInstance(), p, anchor, snap, marine);
+        SteveMove.toMarine(Minecraft.getInstance(), p, Steve.anchor(), snap, marine);
         p.setYRot((float) (-Lerp.angleToDegrees(snap.mobjAngle(marine)) - 90.0));
         SteveMove.resync(engine, snap);
-        SteveMove.steve = true;
+        Steve.on(true);
         engine.nativeApi().postHostButtons(0);
         engine.setHostDrive(true);
         if (!engine.ownView()) {
-            engine.setOwnView(true, LatteDoomClient.sentinel());
+            engine.setOwnView(true, Woof.sentinel());
         }
         engine.setDisplayHz(0);
         engine.setBareBase(SteveHud.BARE);
@@ -97,15 +98,15 @@ final class SteveMode {
         if (marine < 0 || marine >= snap.numMobjs) {
             return "no marine to stand by";
         }
-        final WorldPass pass = LatteDoomClient.worldPass();
+        final WorldPass pass = Woof.worldPass();
         if (pass != null && pass.failure() != null) {
             return "the world pass failed (" + pass.failure() + ")";
         }
         final LocalPlayer p = mc.player;
-        final boolean pinned = anchor != null && anchorEpoch == snap.epoch;
-        final double x = pinned ? anchor.worldX(snap.mobjX(marine) / 65536.0) : p.getX();
-        final double y = pinned ? anchor.worldY(snap.mobjZ(marine) / 65536.0) : p.getY();
-        final double z = pinned ? anchor.worldZ(snap.mobjY(marine) / 65536.0) : p.getZ();
+        final boolean pinned = Steve.anchor() != null && Steve.anchorEpoch() == snap.epoch;
+        final double x = pinned ? Steve.anchor().worldX(snap.mobjX(marine) / 65536.0) : p.getX();
+        final double y = pinned ? Steve.anchor().worldY(snap.mobjZ(marine) / 65536.0) : p.getY();
+        final double z = pinned ? Steve.anchor().worldZ(snap.mobjY(marine) / 65536.0) : p.getZ();
         if (mc.level != null && InBlock.inside(mc.level, p, p.getDimensions(Pose.STANDING), x, y, z)) {
             return IN_BLOCK;
         }
@@ -117,23 +118,22 @@ final class SteveMode {
         if (marine < 0 || marine >= snap.numMobjs) {
             return;
         }
-        anchor = FreeCamera.anchorFor(snap);
-        anchorEpoch = snap.epoch;
+        Steve.pin(FreeCamera.anchorFor(snap), snap.epoch);
         anchorLevel = p.level().dimension();
-        SteveMove.pin(anchor, snap);
-        if (SteveMove.steve) {
-            SteveMove.toMarine(Minecraft.getInstance(), p, anchor, snap, marine);
+        SteveMove.pin(Steve.anchor(), snap);
+        if (Steve.on()) {
+            SteveMove.toMarine(Minecraft.getInstance(), p, Steve.anchor(), snap, marine);
         }
         SceneBuilder.hideViewer = true;
     }
 
     static void leave() {
-        SteveMove.steve = false;
-        final WoofEngine e = LatteDoomClient.engine();
+        Steve.on(false);
+        final WoofEngine e = Woof.engine();
         if (e != null) {
             e.setHostDrive(false);
             e.setBareBase(0);
-            if (!(Minecraft.getInstance().gui.screen() instanceof WoofScreen)) {
+            if (!(Minecraft.getInstance().gui.screen() instanceof DoomScreen)) {
                 e.setDisplayHz(0);
                 e.setMarkOldView(false);
             }
@@ -142,31 +142,23 @@ final class SteveMode {
 
     static void forget() {
         leave();
-        anchor = null;
+        Steve.unpin();
         anchorLevel = null;
         holding = false;
         SteveMove.reset();
         SceneBuilder.hideViewer = false;
     }
 
-    static boolean pinned() {
-        return anchor != null;
-    }
-
-    static FreeCamera.Anchor anchor() {
-        return anchor;
-    }
-
     static void levelBlocks(Minecraft mc) {
         final Snapshot snap = runningSnapshot();
-        if (snap != null && snap.gamestate == Snapshot.GS_LEVEL && !snap.demoPlayback && snap.epoch != clearedEpoch && Voidworld.inside(mc)) {
+        if (snap != null && snap.gamestate == Snapshot.GS_LEVEL && !snap.demoPlayback && snap.epoch != clearedEpoch && LevelWorld.is(mc.level)) {
             clearedEpoch = snap.epoch;
             Voidworld.clearLevel(mc);
         }
     }
 
     private static Snapshot runningSnapshot() {
-        final WoofEngine engine = LatteDoomClient.engine();
+        final WoofEngine engine = Woof.engine();
         return engine == null || !engine.running() ? null : engine.snapshot();
     }
 
@@ -174,14 +166,10 @@ final class SteveMode {
         clearedEpoch = Integer.MIN_VALUE;
     }
 
-    static int anchorEpoch() {
-        return anchorEpoch;
-    }
-
     static void pinForMarine(Minecraft mc) {
         final LocalPlayer p = mc.player;
-        if (anchor != null || !MarineView.enabled || !(mc.gui.screen() instanceof WoofScreen) || p == null || !p.isAlive()
-            || mc.getSingleplayerServer() == null || !Voidworld.inside(mc)) {
+        if (Steve.anchor() != null || !MarineView.enabled || !(mc.gui.screen() instanceof DoomScreen) || p == null || !p.isAlive()
+            || mc.getSingleplayerServer() == null || !LevelWorld.is(mc.level)) {
             return;
         }
         final Snapshot snap = runningSnapshot();
@@ -192,13 +180,13 @@ final class SteveMode {
     }
 
     static void inWorld(LevelTerrainRenderContext ctx) {
-        if (anchor == null || overlay) {
+        if (Steve.anchor() == null || overlay) {
             return;
         }
-        final WoofEngine engine = LatteDoomClient.engine();
-        final WorldPass pass = LatteDoomClient.worldPass();
+        final WoofEngine engine = Woof.engine();
+        final WorldPass pass = Woof.worldPass();
         final Minecraft mc = Minecraft.getInstance();
-        if (engine == null || pass == null || !engine.running() || mc.gui.screen() instanceof WoofScreen) {
+        if (engine == null || pass == null || !engine.running() || mc.gui.screen() instanceof DoomScreen) {
             return;
         }
         if (pass.failure() != null) {
@@ -216,35 +204,35 @@ final class SteveMode {
         final int levelH = snap.videoHeight > 0 && snap.videoHeight < main.height ? snap.videoHeight : main.height;
         final int levelW = levelH == main.height ? main.width : Math.max(1, (int) Math.round(main.width * (double) levelH / main.height));
         final double vfov = Math.toDegrees(2 * Math.atan(1 / Math.max(1e-3, Math.abs(cam.projectionMatrix.m11()))));
-        final View view = FreeCamera.view(anchor, cam.pos.x, cam.pos.y, cam.pos.z, cam.yRot, cam.xRot, vfov, levelW, levelH,
+        final View view = FreeCamera.view(Steve.anchor(), cam.pos.x, cam.pos.y, cam.pos.z, cam.yRot, cam.xRot, vfov, levelW, levelH,
             snap.projection / 65536.0);
         final Matrix4f clip = new Matrix4f(cam.projectionMatrix).mul(cam.viewRotationMatrix).mul(MAP_TO_WORLD);
         final boolean drawn = pass.renderInWorld(view, clip, main.getColorTextureView(), main.getDepthTextureView(), main.width, main.height,
-            levelW, levelH, Voidworld.inside(mc), pin, false);
+            levelW, levelH, LevelWorld.is(mc.level), pin, false);
         engine.levelShown(mc.getFrameTimeNs(), drawn ? snap.videoHeight : 0);
         if (!drawn && pass.inWorldFailure() != null) {
             overlay = true;
-            LatteDoomClient.chat("drawing inside the world failed (" + pass.inWorldFailure() + "); the level is drawn over the world instead");
+            Latte.chat("drawing inside the world failed (" + pass.inWorldFailure() + "); the level is drawn over the world instead");
         }
     }
 
     static void relight(boolean hand) {
-        final WorldPass pass = LatteDoomClient.worldPass();
+        final WorldPass pass = Woof.worldPass();
         if (pass == null) {
             return;
         }
         pass.relight(Minecraft.getInstance().gameRenderer.mainRenderTarget(), hand);
         if (pass.relightFailure() != null && !relightTold) {
             relightTold = true;
-            LatteDoomClient.chat("Minecraft's things in DOOM's light failed (" + pass.relightFailure() + "); they keep Minecraft's own light");
+            Latte.chat("Minecraft's things in DOOM's light failed (" + pass.relightFailure() + "); they keep Minecraft's own light");
         }
     }
 
     static void draw(GuiGraphicsExtractor g) {
-        final WoofEngine engine = LatteDoomClient.engine();
-        final WorldPass pass = LatteDoomClient.worldPass();
+        final WoofEngine engine = Woof.engine();
+        final WorldPass pass = Woof.worldPass();
         final Minecraft mc = Minecraft.getInstance();
-        if (anchor == null || !overlay || engine == null || pass == null || !engine.running() || mc.gui.screen() instanceof WoofScreen) {
+        if (Steve.anchor() == null || !overlay || engine == null || pass == null || !engine.running() || mc.gui.screen() instanceof DoomScreen) {
             return;
         }
         final Snapshot snap = engine.snapshot();
@@ -254,7 +242,7 @@ final class SteveMode {
         final Camera cam = mc.gameRenderer.mainCamera();
         final Vec3 eye = cam.position();
         final int width = mc.getWindow().getWidth(), height = mc.getWindow().getHeight();
-        final View view = FreeCamera.view(anchor, eye.x, eye.y, eye.z, cam.yRot(), cam.xRot(), cam.getFov(), width, height,
+        final View view = FreeCamera.view(Steve.anchor(), eye.x, eye.y, eye.z, cam.yRot(), cam.xRot(), cam.getFov(), width, height,
             snap.projection / 65536.0);
         if (pass.renderFree(width, height, view)) {
             g.blit(pass.stevePicture(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST), 0, 0,
@@ -266,14 +254,14 @@ final class SteveMode {
 
     private static void passFailed(WorldPass pass) {
         forget();
-        LatteDoomClient.chat("the world pass failed (" + pass.failure() + "); Steve mode is off");
+        Latte.chat("the world pass failed (" + pass.failure() + "); Steve mode is off");
     }
 
     static void tick(Minecraft mc, SteveMove.LocalPlayerKeys keys) {
-        if (anchor == null) {
+        if (Steve.anchor() == null) {
             return;
         }
-        final WoofEngine engine = LatteDoomClient.engine();
+        final WoofEngine engine = Woof.engine();
         final LocalPlayer p = mc.player;
         if (engine == null || !engine.running() || p == null || mc.level == null || !mc.level.dimension().equals(anchorLevel)) {
             forget();
@@ -288,7 +276,7 @@ final class SteveMode {
             return;
         }
         SteveRun.tick(mc, engine, snap);
-        final boolean menu = on() && snap.menuActive;
+        final boolean menu = Steve.on() && snap.menuActive;
         if (menu || snap.gamestate != Snapshot.GS_LEVEL || snap.demoPlayback || engine.scene() == null
             || engine.scene().level().epoch != snap.epoch) {
             if (!holding) {
@@ -308,14 +296,18 @@ final class SteveMode {
             p.setDeltaMovement(Vec3.ZERO);
             p.resetFallDistance();
             SteveMove.postButtons(menu ? new SteveMove.LocalPlayerKeys(false, false) : keys, snap.gamestate != Snapshot.GS_LEVEL);
+            if (snap.gamestate == Snapshot.GS_LEVEL && !snap.demoPlayback) {
+                vitals(mc, snap);
+            }
             return;
         }
         holding = false;
-        if (snap.epoch != anchorEpoch) {
+        if (snap.epoch != Steve.anchorEpoch()) {
             pin(p, snap);
         }
         SteveMove.tick(mc, keys);
         guard(p, engine);
+        vitals(mc, snap);
         SteveMine.tick(mc, engine);
         spoils(mc, engine);
     }
@@ -324,6 +316,21 @@ final class SteveMode {
         final int[] g = SteveGuard.guard(p);
         eng.nativeApi().postHostGuard(g[0], g[1], g[2], g[3], g[4], g[5], g[6]);
         eng.nativeApi().postHostLimits(p.getAttachedOrElse(SteveGuard.VITALITY, 0), p.getAttachedOrElse(SteveGuard.PLATING, 0));
+    }
+
+    private static void vitals(Minecraft mc, Snapshot snap) {
+        final IntegratedServer server = mc.getSingleplayerServer();
+        if (!Steve.on() || server == null || mc.player == null) {
+            return;
+        }
+        final UUID id = mc.player.getUUID();
+        final int epoch = snap.epoch, health = SteveMove.dead(snap) ? 0 : snap.playerHealth(snap.displayPlayer);
+        server.execute(() -> {
+            final ServerPlayer sp = server.getPlayerList().getPlayer(id);
+            if (sp != null && sp.level().dimension().equals(LevelWorld.KEY)) {
+                SteveVitals.mirror(sp, epoch, health, MEND);
+            }
+        });
     }
 
     private static void spoils(Minecraft mc, WoofEngine eng) {
@@ -336,8 +343,8 @@ final class SteveMode {
         final UUID id = mc.player.getUUID();
         for (int i = 0; i + WoofNative.HOST_EVENT_INTS <= ev.length; i += WoofNative.HOST_EVENT_INTS) {
             final int kind = ev[i], v = ev[i + 1], w = ev[i + 2];
-            final double x = anchor.worldX(ev[i + 3] / 65536.0), y = anchor.worldY(ev[i + 5] / 65536.0);
-            final double z = anchor.worldZ(ev[i + 4] / 65536.0);
+            final double x = Steve.anchor().worldX(ev[i + 3] / 65536.0), y = Steve.anchor().worldY(ev[i + 5] / 65536.0);
+            final double z = Steve.anchor().worldZ(ev[i + 4] / 65536.0);
             server.execute(() -> {
                 final ServerPlayer sp = server.getPlayerList().getPlayer(id);
                 if (sp == null || !sp.level().dimension().equals(LevelWorld.KEY)) {

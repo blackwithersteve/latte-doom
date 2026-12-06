@@ -49,7 +49,7 @@ final class SteveMine {
         delay = Math.max(0, delay - 1);
         final LocalPlayer p = mc.player;
         if (p == null || mc.level == null || mc.gui.screen() != null || !mc.options.keyAttack.isDown() || p.isUsingItem()
-            || mc.gameMode == null || mc.gameMode.getPlayerMode() != GameType.SURVIVAL || SteveFight.target(mc, p, eng, SteveMode.anchor()) != null) {
+            || mc.gameMode == null || mc.gameMode.getPlayerMode() != GameType.SURVIVAL || SteveFight.target(mc, p, eng, Steve.anchor()) != null) {
             stop();
             return;
         }
@@ -93,7 +93,7 @@ final class SteveMine {
     }
 
     private static Tree tree(Minecraft mc, LocalPlayer p, WoofEngine eng) {
-        final FreeCamera.Anchor a = SteveMode.anchor();
+        final FreeCamera.Anchor a = Steve.anchor();
         final Snapshot s = eng.snapshot();
         final LevelData lv = eng.scene() == null ? null : eng.scene().level();
         if (a == null || s == null || lv == null) {
