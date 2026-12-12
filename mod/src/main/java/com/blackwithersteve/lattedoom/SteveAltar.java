@@ -11,7 +11,6 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
-import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
 
 import java.util.ArrayList;
@@ -25,15 +24,16 @@ public final class SteveAltar {
     public static final String VITALITY = "vitality", PLATING = "plating", REPAIR = "repair";
 
     public static int price(Holder<Enchantment> e, int next) {
-        return e.is(Enchantments.MENDING) || e.is(Enchantments.INFINITY) ? 15 : 2 * next;
+        return SteveSpoils.level.price(e.getRegisteredName(), next);
     }
 
     public static int rankPrice(int next) {
-        return 3 * next;
+        return SteveSpoils.level.rankPrice(next);
     }
 
+    // -1: not mended
     public static int repairPrice(ItemStack s) {
-        return Math.max(1, (int) Math.ceil(4.0 * s.getDamageValue() / Math.max(1, s.getMaxDamage())));
+        return SteveSpoils.level.repairPrice(s.getDamageValue(), s.getMaxDamage());
     }
 
     public static List<Altar.Entry> entries(Player p) {
@@ -68,9 +68,9 @@ public final class SteveAltar {
     }
 
     private static Altar.Offer rank(Player p, String key, int now) {
-        final int next = now + 1, price = rankPrice(next);
-        final Altar.State st = now >= SteveGuard.MOST_RANK ? Altar.State.MAX : affords(p, price) ? Altar.State.OK : Altar.State.POOR;
-        return new Altar.Offer(key, key.toUpperCase(Locale.ROOT), now, now >= SteveGuard.MOST_RANK ? 0 : next, price, st);
+        final int next = now + 1, price = rankPrice(next), most = SteveSpoils.level.rankMost;
+        final Altar.State st = now >= most ? Altar.State.MAX : affords(p, price) ? Altar.State.OK : Altar.State.POOR;
+        return new Altar.Offer(key, key.toUpperCase(Locale.ROOT), now, now >= most ? 0 : next, price, st);
     }
 
     private static boolean affords(Player p, int price) {
@@ -88,10 +88,11 @@ public final class SteveAltar {
         final List<Altar.Offer> out = new ArrayList<>();
         final ItemEnchantments has = s.getEnchantments();
         for (Holder<Enchantment> h : ordered(p.level().registryAccess().lookupOrThrow(Registries.ENCHANTMENT))) {
-            if (h.is(EnchantmentTags.CURSE) || !h.value().isSupportedItem(s)) {
+            if (h.is(EnchantmentTags.CURSE) || !h.value().isSupportedItem(s) || !SteveSpoils.level.sells(h.getRegisteredName())) {
                 continue;
             }
-            final int now = has.getLevel(h), max = h.value().getMaxLevel(), price = price(h, now + 1);
+            final int now = has.getLevel(h), max = SteveSpoils.level.most(h.getRegisteredName(), h.value().getMaxLevel());
+            final int price = price(h, now + 1);
             Altar.State st = now >= max ? Altar.State.MAX : affords(p, price) ? Altar.State.OK : Altar.State.POOR;
             for (Holder<Enchantment> other : has.keySet()) {
                 if (!other.equals(h) && !Enchantment.areCompatible(h, other)) {
@@ -100,9 +101,9 @@ public final class SteveAltar {
             }
             out.add(new Altar.Offer(h.getRegisteredName(), words(h.getRegisteredName()), now, now >= max ? 0 : now + 1, price, st));
         }
-        if (s.isDamageableItem() && s.isDamaged()) {
-            final int price = repairPrice(s);
-            out.add(new Altar.Offer(REPAIR, "REPAIR", 0, 0, price, affords(p, price) ? Altar.State.OK : Altar.State.POOR));
+        final int mend = s.isDamageableItem() && s.isDamaged() ? repairPrice(s) : -1;
+        if (mend >= 0) {
+            out.add(new Altar.Offer(REPAIR, "REPAIR", 0, 0, mend, affords(p, mend) ? Altar.State.OK : Altar.State.POOR));
         }
         return out;
     }
@@ -130,7 +131,7 @@ public final class SteveAltar {
             }
             final var type = vitality ? SteveGuard.VITALITY : SteveGuard.PLATING;
             final int now = sp.getAttachedOrElse(type, 0), price = rankPrice(now + 1);
-            if (now >= SteveGuard.MOST_RANK) {
+            if (now >= SteveSpoils.level.rankMost) {
                 return "at his most";
             }
             if (!affords(sp, price)) {

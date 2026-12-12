@@ -21,14 +21,9 @@
 #define SUPPORT_MAX 64
 #define CROSS_MAX 16
 #define LIFT_MAX 16
-#define CLEAR 256
 
 extern int latte_level_epoch, latte_blast_now;
 extern boolean latte_host_barred(void);
-extern boolean latte_replay_steve_playing(void);
-extern int latte_replay_recording(void);
-extern int latte_rules(void);
-extern void latte_replay_put(int kind, const int *v, int n);
 extern boolean latte_query_move(mobj_t *thing, fixed_t x, fixed_t y);
 extern void latte_query_heights(fixed_t *floorz, fixed_t *ceilingz);
 
@@ -56,8 +51,6 @@ static fixed_t grid_min[2], grid_max[2];
 static fixed_t dirty[DIRTY_MAX][4];
 static int dirty_n, dirty_time, dirty_epoch;
 static boolean dirty_all;
-static int *journal;
-static int journal_len, journal_cap;
 
 static void Reset(void)
 {
@@ -106,38 +99,6 @@ static void Dirty(const fixed_t *v)
         return;
     }
     memcpy(dirty[dirty_n++], v, sizeof(dirty[0]));
-}
-
-static void Journal(int flags, const int *key, const int *v, int n)
-{
-    if (!latte_replay_recording())
-    {
-        return;
-    }
-    const int ints = 5 + n * LATTE_BOX_INTS;
-    if (journal_len + 1 + ints > journal_cap)
-    {
-        const int cap = MAX(journal_len + 1 + ints, journal_cap * 2 + 1024);
-        int *grown = realloc(journal, sizeof(int) * cap);
-        if (!grown)
-        {
-            return;
-        }
-        journal = grown;
-        journal_cap = cap;
-    }
-    int *out = journal + journal_len;
-    out[0] = ints;
-    out[1] = flags;
-    out[2] = key ? key[0] : 0;
-    out[3] = key ? key[1] : 0;
-    out[4] = key ? key[2] : 0;
-    out[5] = n;
-    if (n > 0)
-    {
-        memcpy(out + 6, v, sizeof(int) * n * LATTE_BOX_INTS);
-    }
-    journal_len += 1 + ints;
 }
 
 static void Unlink(int index)
@@ -265,7 +226,6 @@ static void Clear(int epoch)
     if (!made || grid_n > 0)
     {
         Reset();
-        Journal(CLEAR, NULL, NULL, 0);
         Dirty(NULL);
     }
     grid_epoch = epoch;
@@ -284,12 +244,11 @@ static void Set(int epoch, const int *key, int flags, const int *v, int n)
     {
         Add(key, flags, v + i * LATTE_BOX_INTS);
     }
-    Journal(flags, key, v, n);
 }
 
 int latte_set_block(int epoch, int x, int y, int z, int flags, const int *v, int n)
 {
-    if (latte_replay_steve_playing() || epoch != latte_level_epoch)
+    if (epoch != latte_level_epoch)
     {
         return -1;
     }
@@ -300,7 +259,7 @@ int latte_set_block(int epoch, int x, int y, int z, int flags, const int *v, int
 
 int latte_clear_blocks(int epoch)
 {
-    if (latte_replay_steve_playing() || epoch != latte_level_epoch)
+    if (epoch != latte_level_epoch)
     {
         return -1;
     }
@@ -308,95 +267,9 @@ int latte_clear_blocks(int epoch)
     return 0;
 }
 
-void latte_blocks_restart(void)
-{
-    if (!made || grid_n > 0)
-    {
-        Reset();
-    }
-    grid_epoch = latte_level_epoch;
-}
-
-// rec: flags, key, n, boxes; CLEAR alone empties the map
-void latte_blocks_replay(const int *rec, int ints)
-{
-    if (ints < 5)
-    {
-        return;
-    }
-    if (rec[0] & CLEAR)
-    {
-        latte_blocks_restart();
-        Dirty(NULL);
-        return;
-    }
-    const int n = CLAMP(rec[4], 0, MIN(LATTE_BLOCK_BOXES, (ints - 5) / LATTE_BOX_INTS));
-    Set(latte_level_epoch, rec + 1, rec[0], rec + 5, n);
-}
-
-
-void latte_blocks_quiet(void)
-{
-    dirty_n = 0;
-    dirty_all = false;
-}
-
-void latte_blocks_written(boolean first)
-{
-    if (made && grid_epoch != latte_level_epoch && (grid_n > 0 || journal_len > 0))
-    {
-        journal_len = 0;
-        Reset();
-        Journal(CLEAR, NULL, NULL, 0);
-        Dirty(NULL);
-        grid_epoch = latte_level_epoch;
-    }
-    if (first)
-    {
-        if (!made || grid_epoch != latte_level_epoch)
-        {
-            Reset();
-            grid_epoch = latte_level_epoch;
-        }
-        journal_len = 0;
-        Journal(CLEAR, NULL, NULL, 0);
-        Dirty(NULL);
-        for (int h = 0; made && grid_epoch == latte_level_epoch && h < BUCKETS; h++)
-        {
-            for (int i = key_head[h]; i >= 0; i = boxes[i].knext)
-            {
-                boolean seen = false;
-                for (int j = key_head[h]; j != i && !seen; j = boxes[j].knext)
-                {
-                    seen = SameKey(boxes[j].key, boxes[i].key);
-                }
-                if (seen)
-                {
-                    continue;
-                }
-                int v[LATTE_BLOCK_BOXES * LATTE_BOX_INTS], n = 0;
-                for (int j = i; j >= 0; j = boxes[j].knext)
-                {
-                    if (SameKey(boxes[j].key, boxes[i].key) && n < LATTE_BLOCK_BOXES)
-                    {
-                        memcpy(v + n++ * LATTE_BOX_INTS, boxes[j].v, sizeof(boxes[j].v));
-                    }
-                }
-                Journal(boxes[i].flags, boxes[i].key, v, n);
-            }
-        }
-    }
-    for (int at = 0; at < journal_len; at += 1 + journal[at])
-    {
-        latte_replay_put(LATTE_REC_BLOCK, journal + at + 1, journal[at]);
-    }
-    journal_len = 0;
-}
-
 static boolean Counts(void)
 {
-    return grid_n > 0 && grid_epoch == latte_level_epoch && gamestate == GS_LEVEL && !netgame && !latte_host_barred()
-        && latte_rules() >= 1;
+    return grid_n > 0 && grid_epoch == latte_level_epoch && gamestate == GS_LEVEL && !netgame && !latte_host_barred();
 }
 
 // DOOM's 16 by 56 is Minecraft's 0.3 by 1.8 blocks
@@ -1023,10 +896,10 @@ static void Lift(mobj_t *mo)
 
 void latte_grid_refresh(mobj_t *mo)
 {
-    if (dirty_n && (dirty_time != leveltime || dirty_epoch != latte_level_epoch || netgame || latte_host_barred()
-                    || latte_rules() < 1))
+    if (dirty_n && (dirty_time != leveltime || dirty_epoch != latte_level_epoch || netgame || latte_host_barred()))
     {
-        latte_blocks_quiet();
+        dirty_n = 0;
+        dirty_all = false;
     }
     if (mo->player || (mo->flags & (MF_MISSILE | MF_NOCLIP | MF_NOBLOCKMAP)))
     {

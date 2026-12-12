@@ -22,7 +22,7 @@ public final class SteveStrike {
         }
     }
 
-    /** On the client a hurt is Minecraft's guess at a hit and carries no damage. */
+    // on the client a hurt is Minecraft's guess at a hit and carries no damage
     public interface Hurt {
         void hurt(boolean server, float amount);
     }
@@ -31,7 +31,8 @@ public final class SteveStrike {
     }
 
     public static int doom(float damage) {
-        return damage <= 0 ? 0 : Math.max(1, Math.round(damage * SCALE));
+        final double dealt = SteveSpoils.level.damageDealt;
+        return damage <= 0 || dealt <= 0 ? 0 : Math.max(1, (int) Math.round(damage * SCALE * dealt));
     }
 
     public static Kind kind(int doomType) {

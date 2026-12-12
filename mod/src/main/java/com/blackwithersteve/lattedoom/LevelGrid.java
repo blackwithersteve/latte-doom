@@ -54,7 +54,7 @@ public final class LevelGrid {
     private static WoofEngine engine;
     private static FreeCamera.Anchor anchor;
     private static int epoch, chunkX0, chunkX1, chunkZ0, chunkZ1;
-    private static boolean clearPending, playing;
+    private static boolean clearPending;
     // read by the integrated server's thread too
     private static volatile Stand stand;
 
@@ -94,7 +94,7 @@ public final class LevelGrid {
         final WoofEngine eng = Woof.engine();
         if (eng == null || !eng.running()) {
             forget();
-            clearPending = playing = false;
+            clearPending = false;
             GONE.clear();
             return;
         }
@@ -113,10 +113,7 @@ public final class LevelGrid {
         final FreeCamera.Anchor a = Steve.anchor();
         final Snapshot s = eng.snapshot();
         final WoofEngine.Scene scene = eng.scene();
-        // ReplayView removes a replay's blocks later in its last tick: wait a tick
-        final boolean ended = playing && s != null && !s.demoPlayback;
-        playing = s != null && s.demoPlayback;
-        if (a == null || s == null || s.gamestate != Snapshot.GS_LEVEL || s.demoPlayback || ended || s.epoch != Steve.anchorEpoch()
+        if (a == null || s == null || s.gamestate != Snapshot.GS_LEVEL || s.demoPlayback || s.epoch != Steve.anchorEpoch()
             || level == null || !LevelWorld.is(mc.level) || !BlockRule.blocksStand(Woof.hardware(), eng.ownView())
             || scene == null || scene.level().epoch != s.epoch) {
             stop(eng);

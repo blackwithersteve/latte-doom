@@ -2,6 +2,7 @@ package com.blackwithersteve.lattedoom.engine;
 
 import com.blackwithersteve.lattedoom.scene.WipeMix;
 
+import java.io.ByteArrayOutputStream;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
@@ -25,16 +26,14 @@ public final class WoofNative implements AutoCloseable {
     public static final int RENDERER = 35, SPRITES_FACE_EYE = 36, VIEW_CLEARED = 37, SHADES_BAKED = 38, CONSOLE_AWAY = 39,
         COLORMAP_SERIAL = 40, TELEPORT_GEN = 41, FPS = 42, VIDEO = 43, EXTRAS = 44, LIGHTING = 45, AMBIENT_OCCLUSION = 46, BLOOM = 47,
         DYNAMIC_LIGHTS = 48, SKY_FADE = 49, SPRITE_CLIPPING = 50, LIGHT_SHADOWS = 51, LIGHT_REACH = 52;
-    public static final int PLAYBACK_TIC = 53;
-    public static final int DEMO_RECORDING = 54, DEFAULT_COMPLEVEL = 55, DEMO_SKIPPING = 56, REPLAY_RECORDING = 57, REPLAY_STEVE = 58,
-        REPLAY_DRIVE = 59, REPLAY_LOST = 60, REPLAY_CHECKED = 61;
+    public static final int DEMO_RECORDING = 54, DEFAULT_COMPLEVEL = 55, DEMO_SKIPPING = 56, REPLAY_LOST = 57;
     public static final int DEMO_PAUSE = 1, DEMO_BACK = 2, DEMO_JOIN = 3, DEMO_STOP = 4, DEMO_FORWARD = 5;
     public static final int VIDEO_UNCAPPED = 1, VIDEO_VSYNC = 2, VIDEO_FULLSCREEN = 4, VIDEO_SMOOTH = 8;
     public static final int MENU_ACTIVE = 1, MENU_TOP = 2;
 
     private final Arena arena = Arena.ofShared();
     private final MethodHandle display, setMasterGain, setFocus, setBareView, postFrame, setHostVideo, postFrameTime, setRefresh;
-    private final MethodHandle demoName, demoBar, demoAction, replayLoad, replayRecord, basePalette, replayMc;
+    private final MethodHandle demoName, demoBar, demoAction, replayLoad, replayRecord, basePalette;
     private final MethodHandle init, tick, shutdown, lastError;
     private final MethodHandle setDisplay, setRenderView, setViewSentinel, postKey, postMouseMove, postMouseState, postMouseButton,
         postText, videoWidth, videoHeight, framebuffer, frameSerial, palette, get, lumpNum, lumpSize, lumpRead;
@@ -52,7 +51,6 @@ public final class WoofNative implements AutoCloseable {
         demoBar = bind(linker, lookup, "latte_demo_bar", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT));
         demoAction = bind(linker, lookup, "latte_demo_action", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT));
         replayLoad = bind(linker, lookup, "latte_replay_load", FunctionDescriptor.ofVoid(ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
-        replayMc = bind(linker, lookup, "latte_replay_mc", FunctionDescriptor.ofVoid(ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
         replayRecord = bind(linker, lookup, "latte_replay_record", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT));
         setBareView = bind(linker, lookup, "latte_set_bare_view", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT));
         postFrame = bind(linker, lookup, "latte_post_frame", FunctionDescriptor.ofVoid(ValueLayout.JAVA_LONG));
@@ -93,7 +91,7 @@ public final class WoofNative implements AutoCloseable {
             FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
         hostTakeCarry = bind(linker, lookup, "latte_host_take_carry", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
         postHostButtons = bind(linker, lookup, "latte_post_host_buttons", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT));
-        postHostStanding = bind(linker, lookup, "latte_post_host_standing", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT));
+        postHostPause = bind(linker, lookup, "latte_post_host_pause", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT));
         postHostShield = bind(linker, lookup, "latte_post_host_shield", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT));
         postHostGuard = bind(linker, lookup, "latte_post_host_guard", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
             ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
@@ -105,6 +103,13 @@ public final class WoofNative implements AutoCloseable {
         runNext = bind(linker, lookup, "latte_run_next", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
         postRunGo = bind(linker, lookup, "latte_post_run_go", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT));
         postHostXp = bind(linker, lookup, "latte_post_host_xp", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT));
+        setLevelHook = bind(linker, lookup, "latte_set_level_hook", FunctionDescriptor.ofVoid(ValueLayout.ADDRESS));
+        setLevelRules = bind(linker, lookup, "latte_set_level_rules", FunctionDescriptor.ofVoid(ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
+        thingInfo = bind(linker, lookup, "latte_thing_info", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
+            ValueLayout.ADDRESS));
+        setConfigsHook = bind(linker, lookup, "latte_set_configs_hook", FunctionDescriptor.ofVoid(ValueLayout.ADDRESS));
+        setConfigs = bind(linker, lookup, "latte_set_configs", FunctionDescriptor.ofVoid(ValueLayout.ADDRESS, ValueLayout.JAVA_INT,
+            ValueLayout.JAVA_INT));
         hostEvents = bind(linker, lookup, "latte_host_events", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS,
             ValueLayout.JAVA_INT));
         fuzzRuns = bind(linker, lookup, "latte_fuzz_runs",
@@ -117,7 +122,7 @@ public final class WoofNative implements AutoCloseable {
         setHostDrive = bind(linker, lookup, "latte_set_host_drive", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT));
         postHostSpot = bind(linker, lookup, "latte_post_host_spot", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT,
             ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
-            ValueLayout.JAVA_INT));
+            ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
         hostTeleports = bind(linker, lookup, "latte_host_teleports", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
             ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
         hostResult = bind(linker, lookup, "latte_host_result", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS,
@@ -333,7 +338,8 @@ public final class WoofNative implements AutoCloseable {
     private final MethodHandle textureSize, textureRead, flatRead, swirlRead, brightMasks, brightIds,
         tranmapRead, translationRead, exportSprites, patchSize, patchRead, fuzzRuns, shadeRects, colormapCount, colormapRead, setMaxPitch, setRenderer, setHostDrive, postHostSpot, hostResult, hostClip, hostTakeCarry, steveTarget, postHostStrike, postHostDamage;
     private final MethodHandle postHostGuard, postHostLimits, postHostFell, postHostMend, runState, runNext, postRunGo, postHostXp;
-    private final MethodHandle postHostButtons, postHostStanding, postHostShield, hostEvents, hudText, colorRangeRead,
+    private final MethodHandle setLevelHook, setLevelRules, thingInfo, setConfigsHook, setConfigs;
+    private final MethodHandle postHostButtons, postHostPause, postHostShield, hostEvents, hudText, colorRangeRead,
         chatSound, consoleSubmit, consoleLines, consoleNames, consoleSetDown, toggleMessage, menuSound, setBlockBoxes, setBlock, clearBlocks;
     private final MethodHandle hostTeleports;
     private MemorySegment dynNative = MemorySegment.NULL;
@@ -419,24 +425,26 @@ public final class WoofNative implements AutoCloseable {
         }
     }
 
-    public static final int HOST_GAMETIC = 1, HOST_FLAGS = 2, HOST_X = 3, HOST_Y = 4, HOST_Z = 5, HOST_FLOORZ = 6, HOST_CEILINGZ = 7;
-    public static final int HOST_PUSHX = 9, HOST_PUSHY = 10, HOST_REACTION = 13, HOST_TELEPORT_GEN = 14, HOST_RESULT_INTS = 15;
+    public static final int HOST_GAMETIC = 1, HOST_FLAGS = 2, HOST_X = 3, HOST_Y = 4, HOST_Z = 5;
+    public static final int HOST_LEVEL = 12, HOST_REACTION = 13, HOST_TELEPORT_GEN = 14, HOST_RESULT_INTS = 15;
     public static final int HOST_EVENT_PICKUP = 1, HOST_EVENT_KILL = 2, HOST_EVENT_BLOCKED = 3, HOST_EVENT_HURT = 4, HOST_EVENT_DIED = 5,
         HOST_EVENT_STRUCK = 6, HOST_EVENT_FELLED = 7, HOST_EVENT_INTS = 6;
     public static final int MEND_HEAL = 1, MEND_OVER = 2, MEND_HARM = 3;
+    public static final int HOST_LATCHED = 1;
     public static final int RUN_SERIAL = 0, RUN_SHOWN = 1, RUN_LANDED = 2, RUN_KILLS = 3, RUN_PAR = 6, RUN_WAITING = 7, RUN_BAR_X = 8,
-        RUN_BAR_Y = 9, RUN_BAR_W = 10, RUN_BAR_H = 11, RUN_PACT = 12, RUN_TOTAL = 13, RUN_MULT = 14, RUN_INTS = 15;
-    public static final int PACT_NONE = 0, PACT_SWIFT = 1, PACT_THICK = 2, PACT_NIGHT = 3, PACT_LEAN = 4, PACT_ECHOES = 5, PACT_GLASS = 6;
-    public static final int HOST_REFUSED = 4;
-    public static final int HOST_FLYING = 64;
+        RUN_BAR_Y = 9, RUN_BAR_W = 10, RUN_BAR_H = 11, RUN_CARD = 12, RUN_TOTAL = 13, RUN_SHARE = 14, RUN_PCT_KILLS = 15,
+        RUN_UNDER_PAR = 18, RUN_INTS = 19;
+    public static final int CARDS = 1024;
+    public static final int SPOT_FLOOR = 1, SPOT_STANDING = 2, SPOT_GHOST = 4;
 
     public void setHostDrive(boolean on) {
         call(setHostDrive, on ? 1 : 0);
     }
 
-    public void postHostSpot(int seq, int x, int y, int above, int angle, int pitch, int buttons, int gen) {
+    // x, y, z: fixed point map units; vz: map units an engine tic
+    public void postHostSpot(int seq, int x, int y, int z, int vz, int angle, int pitch, int buttons, int gen, int epoch, int flags) {
         try {
-            postHostSpot.invokeExact(seq, x, y, above, angle, pitch, buttons, gen);
+            postHostSpot.invokeExact(seq, x, y, z, vz, angle, pitch, buttons, gen, epoch, flags);
         } catch (Throwable t) {
             throw new IllegalStateException(t);
         }
@@ -594,8 +602,8 @@ public final class WoofNative implements AutoCloseable {
         }
     }
 
-    public void postHostStanding(boolean standing) {
-        call(postHostStanding, standing ? 1 : 0);
+    public void postHostPause(boolean paused) {
+        call(postHostPause, paused ? 1 : 0);
     }
 
     public void postHostButtons(int buttons) {
@@ -634,8 +642,73 @@ public final class WoofNative implements AutoCloseable {
         }
     }
 
-    public void postRunGo(int pact) {
-        call(postRunGo, pact);
+    public void postRunGo(int card) {
+        call(postRunGo, card);
+    }
+
+    public interface LevelHook {
+        void level(int episode, int map, int skill, int card, int commercial);
+    }
+
+    // the hook runs inside init() and tick() and must not throw: it is an upcall
+    public void setLevelHook(LevelHook hook) {
+        try {
+            final MethodHandle run = MethodHandles.lookup().findVirtual(LevelHook.class, "level", MethodType.methodType(void.class,
+                int.class, int.class, int.class, int.class, int.class)).bindTo(hook);
+            setLevelHook.invokeExact(Linker.nativeLinker().upcallStub(run, FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT,
+                ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT), arena));
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+
+    // LATTE_RULE_*
+    public void setLevelRules(int[] rules) {
+        try (Arena tmp = Arena.ofConfined()) {
+            setLevelRules.invokeExact(tmp.allocateFrom(ValueLayout.JAVA_INT, rules), rules.length);
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+
+    public interface ConfigsHook {
+        // -1: the STEVE screen opens, to be answered with setConfigs; else the name picked, by its number
+        void configs(int picked);
+    }
+
+    // the hook runs inside tick() and must not throw: it is an upcall
+    public void setConfigsHook(ConfigsHook hook) {
+        try {
+            final MethodHandle run = MethodHandles.lookup().findVirtual(ConfigsHook.class, "configs",
+                MethodType.methodType(void.class, int.class)).bindTo(hook);
+            setConfigsHook.invokeExact(Linker.nativeLinker().upcallStub(run, FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT), arena));
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+
+    public void setConfigs(List<String> names, int active) {
+        final ByteArrayOutputStream all = new ByteArrayOutputStream();
+        for (String name : names) {
+            all.writeBytes(name.replace('\0', ' ').getBytes(StandardCharsets.UTF_8));
+            all.write(0);
+        }
+        try (Arena tmp = Arena.ofConfined()) {
+            setConfigs.invokeExact(tmp.allocateFrom(ValueLayout.JAVA_BYTE, all.toByteArray()), names.size(), active);
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+
+    // editor number, spawn health, the sprite's four letters; null: no such type
+    public int[] thingInfo(int type) {
+        try (Arena tmp = Arena.ofConfined()) {
+            final MemorySegment out = tmp.allocate(ValueLayout.JAVA_INT, 3);
+            final int got = (int) thingInfo.invokeExact(type, out);
+            return got == 0 ? null : out.toArray(ValueLayout.JAVA_INT);
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
     }
 
     public void postHostXp(int level) {
@@ -658,7 +731,7 @@ public final class WoofNative implements AutoCloseable {
         }
     }
 
-    /** latte_host_events: kind, two values, x, y, z each. */
+    // latte_host_events: kind, two values, x, y, z each
     public int[] hostEvents() {
         try (Arena tmp = Arena.ofConfined()) {
             final int cap = 64 * HOST_EVENT_INTS;
@@ -670,11 +743,12 @@ public final class WoofNative implements AutoCloseable {
         }
     }
 
+    // x, y and a kick up that DOOM's momentum owes since the last call
     public int[] hostTakeCarry() {
         try (Arena tmp = Arena.ofConfined()) {
-            final MemorySegment out = tmp.allocate(ValueLayout.JAVA_INT, 2);
+            final MemorySegment out = tmp.allocate(ValueLayout.JAVA_INT, 3);
             final int n = (int) hostTakeCarry.invokeExact(out);
-            return n == 2 ? out.toArray(ValueLayout.JAVA_INT) : new int[2];
+            return n == 3 ? out.toArray(ValueLayout.JAVA_INT) : new int[3];
         } catch (Throwable t) {
             throw new IllegalStateException(t);
         }
@@ -799,15 +873,6 @@ public final class WoofNative implements AutoCloseable {
     public void replayLoad(byte[] lump) {
         try (Arena tmp = Arena.ofConfined()) {
             replayLoad.invokeExact(tmp.allocateFrom(ValueLayout.JAVA_BYTE, lump), lump.length);
-        } catch (Throwable t) {
-            throw new IllegalStateException(t);
-        }
-    }
-
-    // kept with the next tic; any thread
-    public void replayMc(byte[] data) {
-        try (Arena tmp = Arena.ofConfined()) {
-            replayMc.invokeExact(tmp.allocateFrom(ValueLayout.JAVA_BYTE, data), data.length);
         } catch (Throwable t) {
             throw new IllegalStateException(t);
         }

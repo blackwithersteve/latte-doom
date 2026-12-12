@@ -24,7 +24,6 @@ import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.item.equipment.Equippable;
 
 public final class SteveGuard {
-    public static final int MOST_RANK = 6;
     // LATTE_GUARD_* kinds
     public static final int PROJECTILE = 1, BLAST = 2, FIRE = 4;
     public static final AttachmentType<Integer> VITALITY = rank("vitality"), PLATING = rank("plating");

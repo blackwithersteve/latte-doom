@@ -11,7 +11,8 @@ only with `LATTE_LIB`. Only the files the library build reads are included. `eng
 | `src/d_iwad.c` | Base directory from the host |
 | `src/d_main.c` | Loop run by the host; view, weapon and bar left to the host; wipe timing; demo bar |
 | `src/d_net.c` | Per-tic state dump (`LATTE_DEMO_DUMP`) |
-| `src/g_game.c` | Host input; console messages and pause; block state after a load; recoil strength; Latte replays |
+| `src/doomdef.h` | The STEVE setup screen |
+| `src/g_game.c` | Host input; console messages; console and host pause; block state after a load; recoil strength; Latte replays |
 | `src/g_rewind.c` | Block state after a rewind |
 | `src/kf_memory.c` | The host's state in keyframes |
 | `src/hu_crosshair.c` | Crosshair size |
@@ -19,20 +20,21 @@ only with `LATTE_LIB`. Only the files the library build reads are included. `eng
 | `src/i_printf.c` | Log to the console |
 | `src/i_sound.c` | Sound and music counters |
 | `src/m_cheat.c` | Cheats for the console |
-| `src/mn_menu.c` | Menu state, quit and shade for the host |
-| `src/mn_setup.c` | HARDWARE tab; crosshair size; recoil strength; Direct + Auto; demo recording mode; settings for the console |
-| `src/p_map.c` | Move queries; Minecraft blocks as walls, floors, ceilings and cover; Steve's aim and strikes; Direct + Auto; hit kinds for Steve's armour |
+| `src/mn_internal.h` | The STEVE setup screen |
+| `src/mn_menu.c` | Menu state, quit and shade for the host; STEVE in OPTIONS |
+| `src/mn_setup.c` | HARDWARE tab; crosshair size; recoil strength; Direct + Auto; demo recording mode; settings for the console; the STEVE screen |
+| `src/p_map.c` | Move queries; Minecraft blocks as walls, floors, ceilings and cover; Steve's aim and strikes; Direct + Auto; hit kinds for Steve's armour; a thing Steve stands in does not hold him; things have height for Steve's body |
 | `src/p_mobj.h` | `latte_id`, the host's thing id |
-| `src/p_enemy.c` | Steve's cries to the host; the Archvile's flame for Steve's armour; pact ECHOES |
-| `src/p_inter.c` | Steve's shield, resources, ranks and armour; kills to the host; pacts |
-| `src/p_mobj.c` | Host movement and pushes; Steve's short steps; pitch limit; block floors; replay aiming; pact THICK HIDES |
+| `src/p_enemy.c` | Steve's cries to the host; the Archvile's flame for Steve's armour; the dead rising |
+| `src/p_inter.c` | Steve's shield, resources, ranks and armour; kills to the host; a level's healing, hurt and rising |
+| `src/p_mobj.c` | Host movement; DOOM's pushes owed to the host; pitch limit; block floors; replay aiming; a level's monster health |
 | `src/p_pspr.c` | Direct + Auto; recoil strength |
 | `src/p_pspr.h` | Recoil strength |
-| `src/p_setup.c` | Level counter; the level's pact |
+| `src/p_setup.c` | Level counter; a level's numbers |
 | `src/p_sight.c` | Minecraft blocks block sight |
 | `src/p_spec.c` | Broken animation cycles stay still |
 | `src/p_telept.c` | Interpolation across silent teleports; teleports to the host |
-| `src/p_tick.c` | Console pause; pact ECHOES |
+| `src/p_tick.c` | Console and host pause; the dead rising |
 | `src/p_user.c` | Host turning; eye height under blocks; recoil decay; replay aim |
 | `src/r_draw.c` | Fuzz style for the host |
 | `src/r_main.c` | Pitch limit; frame pitch for the host; automap walk without drawing |

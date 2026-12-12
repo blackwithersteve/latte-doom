@@ -1,3 +1,4 @@
+// Modified for Latte Doom in 2026; the changes are marked LATTE.
 //
 //  Copyright (C) 1999 by
 //  id Software, Chi Hoang, Lee Killough, Jim Flynn, Rand Phares, Ty Halderman
@@ -92,6 +93,10 @@ void MN_Automap(int choice);
 void MN_Weapons(int choice);
 void MN_Enemy(int choice);
 void MN_CustomSkill(void);
+#ifdef LATTE_LIB
+void MN_Steve(int choice); // LATTE: Steve's config
+void MN_DrawSteve(void);
+#endif
 
 void MN_DrawGeneral(void);
 void MN_DrawKeybnd(void);

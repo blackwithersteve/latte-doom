@@ -16,6 +16,7 @@ public final class Picker {
     public enum Key { UP, DOWN, LEFT, RIGHT, ENTER }
 
     public static final int GAMES = 0, MODS = 1, PLAY = 2, DEMOS = 3, RECORD = 4;
+    public static final int MARINE = 0, STEVE = 1;
     public static final int ROWS = 9;
 
     private static final List<String> GAME_ORDER = List.of("doom2.wad", "doom.wad", "plutonia.wad", "tnt.wad", "doomu.wad",
@@ -37,6 +38,9 @@ public final class Picker {
     private boolean folder;
     private Record record, recordWanted;
     private boolean recordLatte = true;
+    private static int lastWho = MARINE;
+    private boolean asking, wishSteve;
+    private int who;
 
     public Picker(WadLibrary library, String remembered, Path preferred) {
         this.library = library;
@@ -139,6 +143,38 @@ public final class Picker {
 
     public List<String> wishNames() {
         return wishNames;
+    }
+
+    public boolean wishSteve() {
+        return wishSteve;
+    }
+
+    public boolean asking() {
+        return asking;
+    }
+
+    public int who() {
+        return who;
+    }
+
+    public void closeAsk() {
+        asking = false;
+    }
+
+    private void choose() {
+        asking = false;
+        lastWho = who;
+        wishSteve = who == STEVE;
+        wishNames = List.copyOf(names());
+    }
+
+    private int askAt(double fx, double fy) {
+        for (int b = MARINE; b <= STEVE; b++) {
+            if (fx >= ASK_X[b][0] && fx < ASK_X[b][1] && fy >= ASK_BUTTON_Y && fy < ASK_BUTTON_Y + 15) {
+                return b;
+            }
+        }
+        return -1;
     }
 
     public Picker withDemos(Path dir) {
@@ -248,6 +284,14 @@ public final class Picker {
             afterDemos();
             return;
         }
+        if (asking) {
+            if (k == Key.ENTER) {
+                choose();
+            } else {
+                who = k == Key.LEFT ? MARINE : k == Key.RIGHT ? STEVE : who == MARINE ? STEVE : MARINE;
+            }
+            return;
+        }
         switch (k) {
             case UP -> {
                 if (bottom()) {
@@ -349,7 +393,8 @@ public final class Picker {
             }
             default -> {
                 if (playable()) {
-                    wishNames = List.copyOf(names());
+                    asking = true;
+                    who = lastWho;
                 }
             }
         }
@@ -370,6 +415,8 @@ public final class Picker {
     static final int[][] PANEL_X = {{6, 92}, {96, 222}};
     static final int PLAY_X0 = 252, PLAY_X1 = 314, PLAY_Y0 = 180, PLAY_Y1 = 199, DEMOS_X0 = 6, DEMOS_X1 = 92, RECORD_X0 = 186,
         RECORD_X1 = 248;
+    static final int ASK_X0 = 72, ASK_Y0 = 102, ASK_X1 = 248, ASK_Y1 = 146, ASK_TITLE_Y = 108, ASK_BUTTON_Y = 124;
+    static final int[][] ASK_X = {{84, 156}, {164, 236}};
 
     public int[] itemAt(double fx, double fy) {
         for (int p = GAMES; p <= MODS; p++) {
@@ -396,6 +443,11 @@ public final class Picker {
         }
         if (demos != null) {
             return demos.hover(fx, fy);
+        }
+        if (asking) {
+            final int b = askAt(fx, fy);
+            who = b < 0 ? who : b;
+            return b >= 0;
         }
         final int[] at = itemAt(fx, fy);
         if (at == null) {
@@ -426,6 +478,14 @@ public final class Picker {
             afterDemos();
             return hit;
         }
+        if (asking) {
+            if (hover(fx, fy)) {
+                choose();
+            } else if (!twice && (fx < ASK_X0 || fx >= ASK_X1 || fy < ASK_Y0 || fy >= ASK_Y1)) {
+                asking = false;
+            }
+            return true;
+        }
         if (!hover(fx, fy)) {
             return false;
         }
@@ -439,6 +499,9 @@ public final class Picker {
         }
         if (demos != null) {
             return demos.scroll(fx, fy, amount);
+        }
+        if (asking) {
+            return false;
         }
         for (int p = GAMES; p <= MODS; p++) {
             if (fx >= PANEL_X[p][0] && fx < PANEL_X[p][1] && fy >= PickerFrame.TOP && fy < PickerFrame.BOTTOM) {

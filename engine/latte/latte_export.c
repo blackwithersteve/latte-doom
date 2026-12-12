@@ -756,7 +756,12 @@ int latte_export_dynamic(int *buf, int cap)
         {
             owned |= pl->weaponowned[w] ? 1 << w : 0;
         }
-        p[31] = owned | (pl->pendingweapon & 0xFF) << 16 | (pl->armortype & 3) << 24;
+        unsigned keys = 0;
+        for (int c = 0; c < NUMCARDS; c++)
+        {
+            keys |= pl->cards[c] ? 1u << c : 0;
+        }
+        p[31] = owned | (pl->pendingweapon & 0xFF) << 16 | (pl->armortype & 3) << 24 | (int) (keys << 26);
         for (int k = 0; k < NUMPSPRITES && k < 2; k++)
         {
             const pspdef_t *ps = &pl->psprites[k];

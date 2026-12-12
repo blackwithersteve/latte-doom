@@ -447,6 +447,7 @@ enum
     str_freelook
 #ifdef LATTE_LIB
     , str_latte_demo_recording // LATTE: Compatible, Latte
+    , str_latte_steve_config // LATTE: Steve's configs, the host's list
     , str_latte_renderer // LATTE: the HARDWARE tab's renderers
     , str_latte_lighting
     , str_latte_off_low_high
@@ -2291,6 +2292,27 @@ static setup_menu_t enem_settings1[] = {
 
 static setup_menu_t *enem_settings[] = {enem_settings1, NULL};
 
+#ifdef LATTE_LIB
+// LATTE: the STEVE screen, the config Steve's game goes by
+static int steve_config;
+
+static void PickSteveConfig(void)
+{
+    extern void latte_configs_pick(int which);
+    latte_configs_pick(steve_config);
+}
+
+static setup_menu_t steve_settings1[] = {
+
+    {"Config", S_CHOICE | S_ACTION, CNTR_X, M_SPC, {"steve_config"},
+     .strings_id = str_latte_steve_config, .action = PickSteveConfig},
+
+    MI_END
+};
+
+static setup_menu_t *steve_settings[] = {steve_settings1, NULL};
+#endif
+
 /////////////////////////////
 
 // Setting up for the Enemies screen. Turn on flags, set pointers,
@@ -3552,7 +3574,7 @@ static const char *latte_light_level_strings[] = {
     "2.4", "2.5", "2.6", "2.7", "2.8", "2.9", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5",
     "3.6", "3.7", "3.8", "3.9", "4.0",
 };
-static const char *latte_light_reach_strings[] = {"Low", "Medium", "High", "Extra", "Custom"};
+static const char *latte_light_reach_strings[] = {"Low", "Medium", "High", "Extra", "Extreme", "Custom"};
 static const char *latte_tenths_strings[] = {
     "0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1.0", "1.1",
     "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "2.0", "2.1", "2.2", "2.3",
@@ -3624,7 +3646,7 @@ static void UpdateLatteExtrasItems(void)
     DisableItem(!latte_extras, latte_hardware_settings, "ambient_occlusion");
     DisableItem(!latte_extras, latte_hardware_settings, "dynamic_light_level");
     DisableItem(!latte_extras || !latte_light_level, latte_hardware_settings, "light_reach");
-    DisableItem(!latte_extras || !latte_light_level || latte_light_reach != 4, latte_hardware_settings, "light_reach_custom");
+    DisableItem(!latte_extras || !latte_light_level || latte_light_reach != 5, latte_hardware_settings, "light_reach_custom");
     DisableItem(!latte_extras, latte_hardware_settings, "light_shadows");
     DisableItem(!latte_extras, latte_hardware_settings, "bloom");
     DisableItem(!latte_extras, latte_hardware_settings, "sky_fade");
@@ -3897,6 +3919,9 @@ static setup_menu_t **setup_screens[] = {
     padadv_settings,
     gyro_settings,
     customskill_settings,
+#ifdef LATTE_LIB
+    steve_settings, // LATTE
+#endif
 };
 
 // [FG] save the index of the current screen in the first page's S_END element's
@@ -5293,11 +5318,12 @@ static const char **selectstrings[] = {
     [str_freelook] = free_look_strings,
 #ifdef LATTE_LIB
     [str_latte_demo_recording] = latte_demo_recording_strings, // LATTE: Compatible, Latte
+    [str_latte_steve_config] = NULL, // LATTE: set as the screen opens
     [str_latte_renderer] = latte_renderer_strings, // LATTE: Software, Hardware
     [str_latte_lighting] = latte_lighting_strings, // LATTE: Banded, Smooth, Dithered
     [str_latte_off_low_high] = latte_off_low_high_strings, // LATTE: Off, Low, High
     [str_latte_light_level] = latte_light_level_strings, // LATTE: Off, 0.1 to 4.0
-    [str_latte_light_reach] = latte_light_reach_strings, // LATTE: Low, Medium, High, Extra, Custom
+    [str_latte_light_reach] = latte_light_reach_strings, // LATTE: Low, Medium, High, Extra, Extreme, Custom
     [str_latte_tenths] = latte_tenths_strings, // LATTE: 0.0 to 8.0
     [str_latte_sprite_clipping] = latte_sprite_clipping_strings, // LATTE: Woof's, Smart
 #endif
@@ -5317,6 +5343,28 @@ static const char **GetGamepadDeviceStrings(void)
 {
     return I_GamepadDeviceList();
 }
+
+#ifdef LATTE_LIB
+void MN_Steve(int choice) // LATTE: the STEVE screen
+{
+    extern const char **latte_configs_open(int *active);
+    selectstrings[str_latte_steve_config] = latte_configs_open(&steve_config);
+    MN_SetNextMenuAlt(ss_steve);
+    setup_screen = ss_steve;
+    current_page = GetPageIndex(steve_settings);
+    current_menu = steve_settings[current_page];
+    current_tabs = NULL;
+    SetupMenu();
+}
+
+void MN_DrawSteve(void)
+{
+    DrawBackground("FLOOR4_6");
+    MN_DrawTitle(M_X_CENTER, M_Y_TITLE, "M_STEVE", "Steve");
+    DrawInstructions();
+    DrawScreenItems(current_menu);
+}
+#endif
 
 void MN_UpdateAllGamepadItems(void)
 {
@@ -5425,6 +5473,7 @@ void MN_BindMenuVariables(void)
     BIND_NUM_MENU(csmenu.helperdogs, 0, 3);
 #ifdef LATTE_LIB
     BIND_NUM_MENU(freelook_mode, FREELOOK_OFF, FREELOOK_DIRECT_AUTO); // LATTE: Direct + Auto
+    BIND_NUM_MENU(steve_config, 0, UL); // LATTE: the STEVE screen's row
 #else
     BIND_NUM_MENU(freelook_mode, FREELOOK_OFF, FREELOOK_DIRECT_AIM);
 #endif

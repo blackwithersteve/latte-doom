@@ -11,9 +11,9 @@
 #include "g_game.h"
 #include "g_umapinfo.h"
 #include "info.h"
+#include "m_array.h"
 #include "m_misc.h"
 #include "m_random.h"
-#include "m_swap.h"
 #include "p_mobj.h"
 #include "p_tick.h"
 #include "r_defs.h"
@@ -22,23 +22,30 @@
 #include "st_stuff.h"
 #include "v_video.h"
 
-extern boolean latte_host_live(void), latte_replay_steve_playing(void), latte_replay_has(int kind);
-extern void latte_replay_put(int kind, const int *v, int n);
-extern int latte_replay_get(int kind, int *v, int most);
+extern boolean latte_host_live(void);
 extern boolean latte_raise(mobj_t *corpse);
+extern int latte_text_width(const char *s);
+extern void latte_text(int x, int y, byte *cr, const char *s);
+
+#define CARDS 1024
 
 static boolean shown, held, waiting;
-static int earned[4], counted, serial, bar[4], total, mult = 10;
+static int earned[4], counted, serial, bar[4], total, pct[3], under_par;
 static SDL_AtomicInt go, xp = {-1};
 static char next_name[16];
 
-static int pact_next = -1, pact_now, pact_map, pact_episode;
-static boolean pact_fast;
+static int card_next = -1, card_now, card_map, card_episode;
+static boolean fast_now;
+static latte_level_hook_t level_hook;
 
-static const int pact_mult[LATTE_PACTS] = {10, 15, 15, 13, 14, 16, 16};
+// LATTE_RULE order: DOOM as it is, the run's numbers as 0.84 has them
+#define PLAIN {1000, 1000, 1000, 0, 1000, 0, 4 * TICRATE, 1, 25, 50, 4, 2, 4, 2, 1000, 0}
+static const int plain[LATTE_RULES] = PLAIN;
+static int rules[LATTE_RULES] = PLAIN;
 
-#define MIF_LATTE_ECHO 0x10000000  // a corpse ECHOES will raise, at the leveltime in its movecount
-#define MIF_LATTE_RISEN 0x20000000
+#define MIF_LATTE_ECHO 0x10000000  // a corpse that will rise, at the leveltime in its movecount
+#define MIF_LATTE_RISEN 0x60000000 // how often it has risen
+#define RISEN_SHIFT 29
 
 void latte_tally_start(const wbstartstruct_t *wbs, boolean par)
 {
@@ -51,12 +58,17 @@ void latte_tally_start(const wbstartstruct_t *wbs, boolean par)
         return;
     }
     const wbplayerstruct_t *p = &wbs->plyr[wbs->pnum];
-    earned[0] = CLAMP(p->skills * 100 / wbs->maxkills / 25, 0, 4);
-    earned[1] = CLAMP(p->sitems * 100 / wbs->maxitems / 50, 0, 2);
-    earned[2] = CLAMP((wbs->maxsecret ? p->ssecret * 100 / wbs->maxsecret : 100) / 25, 0, 4);
-    earned[3] = par && wbs->partime > 0 && p->stime / TICRATE <= wbs->partime / TICRATE ? 2 : 0;
-    mult = pact_mult[CLAMP(pact_now, 0, LATTE_PACTS - 1)];
-    total = ((earned[0] + earned[1] + earned[2] + earned[3]) * mult + 5) / 10;
+    pct[0] = p->skills * 100 / wbs->maxkills;
+    pct[1] = p->sitems * 100 / wbs->maxitems;
+    pct[2] = wbs->maxsecret ? p->ssecret * 100 / wbs->maxsecret : 100;
+    under_par = par && wbs->partime > 0 && p->stime / TICRATE <= wbs->partime / TICRATE;
+    for (int i = 0; i < 3; i++)
+    {
+        const int most = rules[LATTE_RULE_END_KILLS + i];
+        earned[i] = CLAMP(pct[i] * most / 100, 0, most);
+    }
+    earned[3] = under_par ? rules[LATTE_RULE_END_PAR] : 0;
+    total = (int)(((long long)(earned[0] + earned[1] + earned[2] + earned[3]) * rules[LATTE_RULE_END_SHARE] + 500) / 1000);
     if (wbs->nextmapinfo && wbs->nextmapinfo->levelpic[0])
     {
         M_snprintf(next_name, sizeof(next_name), "%s", wbs->nextmapinfo->levelpic);
@@ -98,37 +110,20 @@ boolean latte_tally_step(boolean pressed)
         held = false;
         return pressed;
     }
-    if (latte_replay_steve_playing())
-    {
-        if (!latte_replay_has(LATTE_REC_ONWARD))
-        {
-            return pressed;
-        }
-        waiting |= pressed;
-        int v = 0;
-        if (latte_replay_get(LATTE_REC_ONWARD, &v, 1) < 0)
-        {
-            return false;
-        }
-        pact_next = CLAMP(v, 0, LATTE_PACTS - 1);
-        held = waiting = shown = false;
-        return true;
-    }
     waiting |= pressed;
     const int word = SDL_GetAtomicInt(&go);
     if (!waiting || !word)
     {
         return false;
     }
-    pact_next = CLAMP(word - 1, 0, LATTE_PACTS - 1);
-    latte_replay_put(LATTE_REC_ONWARD, &pact_next, 1);
+    card_next = CLAMP(word - 1, 0, CARDS - 1);
     held = waiting = shown = false;
     return true;
 }
 
-void latte_post_run_go(int pact)
+void latte_post_run_go(int card)
 {
-    SDL_SetAtomicInt(&go, 1 + CLAMP(pact, 0, LATTE_PACTS - 1));
+    SDL_SetAtomicInt(&go, 1 + CLAMP(card, 0, CARDS - 1));
 }
 
 void latte_post_host_xp(int level)
@@ -136,69 +131,173 @@ void latte_post_host_xp(int level)
     SDL_SetAtomicInt(&xp, level);
 }
 
+void latte_set_level_hook(latte_level_hook_t hook)
+{
+    level_hook = hook;
+}
+
+#define CONFIG_NAME 24
+
+static latte_configs_hook_t configs_hook;
+static const char **configs; // an m_array, as the setup screens' lists are
+static int config_active;
+
+void latte_set_configs_hook(latte_configs_hook_t hook)
+{
+    configs_hook = hook;
+}
+
+void latte_set_configs(const char *names, int count, int active)
+{
+    for (int i = 0; i < array_size(configs); i++)
+    {
+        free((char *)configs[i]);
+    }
+    array_clear(configs);
+    for (int i = 0; names && i < count; i++)
+    {
+        // the setup screens' text buffer is short
+        char *name = malloc(CONFIG_NAME + 1);
+        M_StringCopy(name, names, CONFIG_NAME + 1);
+        array_push(configs, name);
+        names += strlen(names) + 1;
+    }
+    config_active = array_size(configs) ? CLAMP(active, 0, array_size(configs) - 1) : 0;
+}
+
+const char **latte_configs_open(int *active)
+{
+    if (configs_hook)
+    {
+        configs_hook(-1);
+    }
+    if (!array_size(configs))
+    {
+        latte_set_configs("default", 1, 0);
+    }
+    *active = config_active;
+    return configs;
+}
+
+void latte_configs_pick(int which)
+{
+    if (which >= 0 && which < array_size(configs))
+    {
+        config_active = which;
+        if (configs_hook)
+        {
+            configs_hook(which);
+        }
+    }
+}
+
+void latte_set_level_rules(const int *v, int n)
+{
+    static const int least[LATTE_RULES] = {0, 0, 10, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    static const int most[LATTE_RULES] = {100000, 100000, 100000, 1, 4000, 256, 600 * TICRATE, 3, 1000, 1000,
+                                          1000, 1000, 1000, 1000, 1000000, 1};
+    for (int i = 0; i < LATTE_RULES && i < n; i++)
+    {
+        rules[i] = CLAMP(v[i], least[i], most[i]);
+    }
+}
+
+int latte_rule(int which)
+{
+    return rules[which];
+}
+
+static void Rules(int episode, int map)
+{
+    memcpy(rules, plain, sizeof(rules));
+    if (level_hook && !netgame && !deathmatch && !demoplayback && gameaction != ga_playdemo && !demorecording)
+    {
+        level_hook(episode, map, gameskill + 1, card_now, gamemode == commercial);
+    }
+}
+
+static int Light(int light, int share)
+{
+    if (share < 1000)
+    {
+        return light - (light * (1000 - share) + 100) / 1000;
+    }
+    return light < 0 || light >= 255 ? light : MIN(255, light * share / 1000);
+}
+
 void latte_pact_level(int episode, int map)
 {
-    if (gameaction == ga_worlddone && pact_next >= 0)
+    if (gameaction == ga_worlddone && card_next >= 0)
     {
-        pact_now = pact_next;
-        pact_map = map;
-        pact_episode = episode;
+        card_now = card_next;
+        card_map = map;
+        card_episode = episode;
     }
-    else if (!((gameaction == ga_loadlevel || gameaction == ga_reloadlevel) && map == pact_map && episode == pact_episode))
+    else if (!((gameaction == ga_loadlevel || gameaction == ga_reloadlevel) && map == card_map && episode == card_episode))
     {
-        pact_now = LATTE_PACT_NONE;
+        card_now = 0;
     }
-    pact_next = -1;
-    const boolean fast = pact_now == LATTE_PACT_SWIFT;
-    if (fast != pact_fast)
+    card_next = -1;
+    Rules(episode, map);
+    const boolean fast = rules[LATTE_RULE_FAST] != 0;
+    if (fast != fast_now)
     {
         G_SetFastParms(fast || fastparm || gameskill == sk_nightmare);
-        pact_fast = fast;
+        fast_now = fast;
     }
-    if (pact_now == LATTE_PACT_NIGHT)
+    if (rules[LATTE_RULE_LIGHT] != 1000)
     {
         for (int i = 0; i < numsectors; i++)
         {
-            sectors[i].lightlevel -= sectors[i].lightlevel / 3;
+            sectors[i].lightlevel = Light(sectors[i].lightlevel, rules[LATTE_RULE_LIGHT]);
         }
     }
 }
 
 int latte_pact_health(const mobj_t *mo, int health)
 {
-    return pact_now == LATTE_PACT_THICK && (mo->flags & MF_COUNTKILL) ? health + health / 2 : health;
+    const int share = rules[LATTE_RULE_MONSTER_HEALTH];
+    return share != 1000 && (mo->flags & MF_COUNTKILL) ? MAX(1, (int)((long long)health * share / 1000)) : health;
 }
 
 int latte_pact_heal(const player_t *player, int amount)
 {
-    return pact_now == LATTE_PACT_LEAN && player == &players[consoleplayer] ? (amount + 1) / 2 : amount;
+    const int share = rules[LATTE_RULE_HEALING];
+    return share != 1000 && player == &players[consoleplayer] && latte_host_live()
+               ? (int)(((long long)amount * share + 500) / 1000)
+               : amount;
 }
 
 int latte_pact_hurt(const player_t *player, int damage)
 {
     extern int latte_host_raw;
-    return pact_now == LATTE_PACT_GLASS && player == &players[consoleplayer] && damage > 0 && damage < 1000 && !latte_host_raw
-               ? damage + damage / 2
-               : damage;
+    const int share = rules[LATTE_RULE_DAMAGE_TAKEN];
+    if (share == 1000 || player != &players[consoleplayer] || damage <= 0 || damage >= 1000 || latte_host_raw
+        || !latte_host_live())
+    {
+        return damage;
+    }
+    return share ? MAX(1, (int)((long long)damage * share / 1000)) : 0;
 }
 
 void latte_pact_killed(mobj_t *target)
 {
-    if (pact_now != LATTE_PACT_ECHOES || !(target->flags & MF_COUNTKILL) || target->info->raisestate == S_NULL
-        || (target->intflags & (MIF_LATTE_ECHO | MIF_LATTE_RISEN)))
+    if (rules[LATTE_RULE_RISE_CHANCE] <= 0 || !(target->flags & MF_COUNTKILL) || target->info->raisestate == S_NULL
+        || (target->intflags & MIF_LATTE_ECHO)
+        || (target->intflags & MIF_LATTE_RISEN) >> RISEN_SHIFT >= rules[LATTE_RULE_RISE_TIMES] || !latte_host_live())
     {
         return;
     }
-    if (P_Random(pr_misc) < 96)
+    if (P_Random(pr_misc) < rules[LATTE_RULE_RISE_CHANCE])
     {
         target->intflags |= MIF_LATTE_ECHO;
-        target->movecount = leveltime + 4 * TICRATE;
+        target->movecount = leveltime + rules[LATTE_RULE_RISE_AFTER];
     }
 }
 
 void latte_pact_tic(void)
 {
-    if (pact_now != LATTE_PACT_ECHOES || gamestate != GS_LEVEL)
+    if (rules[LATTE_RULE_RISE_CHANCE] <= 0 || gamestate != GS_LEVEL)
     {
         return;
     }
@@ -215,35 +314,10 @@ void latte_pact_tic(void)
         }
         if (!(mo->flags & MF_CORPSE) || (leveltime >= mo->movecount && latte_raise(mo)))
         {
-            mo->intflags = (mo->intflags & ~MIF_LATTE_ECHO) | MIF_LATTE_RISEN;
+            const int risen = MIN(((mo->intflags & MIF_LATTE_RISEN) >> RISEN_SHIFT) + 1, 3);
+            mo->intflags = (mo->intflags & ~(MIF_LATTE_ECHO | MIF_LATTE_RISEN)) | risen << RISEN_SHIFT;
             mo->movecount = 0;
         }
-    }
-}
-
-static int Width(const char *s)
-{
-    int w = 0;
-    for (; *s; s++)
-    {
-        const int c = M_ToUpper(*s) - HU_FONTSTART;
-        w += c < 0 || c >= HU_FONTSIZE || !hu_font[c] ? 4 : SHORT(hu_font[c]->width);
-    }
-    return w;
-}
-
-static void Text(int x, int y, const char *s)
-{
-    for (; *s; s++)
-    {
-        const int c = M_ToUpper(*s) - HU_FONTSTART;
-        if (c < 0 || c >= HU_FONTSIZE || !hu_font[c])
-        {
-            x += 4;
-            continue;
-        }
-        V_DrawPatchTranslated(x, y, hu_font[c], cr_green);
-        x += SHORT(hu_font[c]->width);
     }
 }
 
@@ -261,31 +335,36 @@ void latte_tally_draw(int top, int lh, int right)
         if (landed & 1 << i)
         {
             M_snprintf(s, sizeof(s), "+%d", earned[i]);
-            Text(right + 6, top + i * lh + 3, s);
+            latte_text(right + 6, top + i * lh + 3, cr_green, s);
             sum += earned[i];
         }
     }
-    V_ShadeRect(60 + video.deltaw, 124, 200, 32);
+    const int row = rules[LATTE_RULE_END_ROW] ? 3 : 0, share = rules[LATTE_RULE_END_SHARE];
+    V_ShadeRect(60 + video.deltaw, row ? 116 : 124, 200, row ? 42 : 32);
     if ((landed & 8) && earned[3])
     {
         M_snprintf(s, sizeof(s), "PAR +%d", earned[3]);
-        Text(69, 136, s);
+        latte_text(69, 136 + row, cr_green, s);
     }
     M_snprintf(s, sizeof(s), "+%d", landed & 8 ? total : sum);
-    Text(251 - Width(s), 136, s);
-    if ((landed & 8) && mult != 10)
+    latte_text(251 - latte_text_width(s), 136 + row, cr_green, s);
+    if ((landed & 8) && share != 1000)
     {
-        char m[16];
-        M_snprintf(m, sizeof(m), "X%d.%d", mult / 10, mult % 10);
-        Text(251 - Width(s) - 6 - Width(m), 136, m);
+        char m[24];
+        M_snprintf(m, sizeof(m), "X%d.%03d", share / 1000, share % 1000);
+        for (size_t n = strlen(m); m[n - 1] == '0' && m[n - 2] != '.'; n--)
+        {
+            m[n - 1] = 0;
+        }
+        latte_text(251 - latte_text_width(s) - 6 - latte_text_width(m), 136 + row, cr_green, m);
     }
     const int level = SDL_GetAtomicInt(&xp);
     if (level >= 0)
     {
         M_snprintf(s, sizeof(s), "%d", level);
-        Text(160 - Width(s) / 2, 136, s);
+        latte_text(160 - latte_text_width(s) / 2, 136 + row, cr_green, s);
     }
-    vrect_t r = {.x = 69 + video.deltaw, .y = 145, .w = 182, .h = 5};
+    vrect_t r = {.x = 69 + video.deltaw, .y = 145 + row, .w = 182, .h = 5};
     V_ScaleRect(&r);
     bar[0] = r.sx;
     bar[1] = r.sy;
@@ -296,7 +375,8 @@ void latte_tally_draw(int top, int lh, int right)
 int latte_run_state(int *out, int cap)
 {
     const int v[LATTE_RUN_INTS] = {serial, shown && gamestate == GS_INTERMISSION, Landed(), earned[0], earned[1], earned[2], earned[3],
-                                   waiting, bar[0], bar[1], bar[2], bar[3], pact_now, total, mult};
+                                   waiting, bar[0], bar[1], bar[2], bar[3], card_now, total, rules[LATTE_RULE_END_SHARE],
+                                   pct[0], pct[1], pct[2], under_par};
     const int n = MIN(cap, LATTE_RUN_INTS);
     memcpy(out, v, sizeof(int) * n);
     return n;

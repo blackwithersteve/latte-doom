@@ -1,5 +1,6 @@
 package com.blackwithersteve.lattedoom.run;
 
+import com.blackwithersteve.lattedoom.picker.DoomCanvas;
 import com.blackwithersteve.lattedoom.picker.DoomPatch;
 import com.blackwithersteve.lattedoom.picker.PickerArt;
 
@@ -28,7 +29,7 @@ public final class PactFrame {
         }
         for (int i = 0; i < p.hand().size(); i++) {
             final Pact.Card card = p.hand().get(i);
-            final int x0 = Pact.CARD_X + i * Pact.CARD_STEP, x1 = x0 + Pact.CARD_W;
+            final int x0 = Pact.cardX(i, p.hand().size()), x1 = x0 + Pact.CARD_W;
             c.shade(x0, Pact.CARD_Y0, x1, Pact.CARD_Y1, 0.35);
             if (i == p.chosen()) {
                 c.fill(x0, Pact.CARD_Y0, x1, Pact.CARD_Y0 + 1, DoomCanvas.GOLD);
@@ -47,9 +48,15 @@ public final class PactFrame {
                 c.scaled(sprite, x0 + 46 - (int) (sprite.width() * k) / 2, 112 - (int) (sprite.height() * k), k);
             }
             c.centred(card.name(), x0, x1, 118, DoomCanvas.GOLD);
-            c.centred(card.burden(), x0, x1, 132, DoomCanvas.GRAY);
-            c.centred(card.gift(), x0, x1, 144, DoomCanvas.WHITE);
-            c.centred(card.xp(), x0, x1, 154, DoomCanvas.GREEN);
+            if (card.burden() != null) {
+                c.centred(card.burden(), x0, x1, 132, DoomCanvas.GRAY);
+            }
+            if (card.gift() != null) {
+                c.centred(card.gift(), x0, x1, 144, DoomCanvas.WHITE);
+            }
+            if (card.xp() != null) {
+                c.centred(card.xp(), x0, x1, 154, DoomCanvas.GREEN);
+            }
         }
         c.button("NO PACT", Pact.NONE_X[0], Pact.NONE_X[1], Pact.BUTTON_Y, p.focus() == Pact.NONE ? DoomCanvas.WHITE : DoomCanvas.GOLD);
         c.button("TAKE", Pact.TAKE_X[0], Pact.TAKE_X[1], Pact.BUTTON_Y, p.focus() == Pact.TAKE ? DoomCanvas.WHITE : DoomCanvas.RED);

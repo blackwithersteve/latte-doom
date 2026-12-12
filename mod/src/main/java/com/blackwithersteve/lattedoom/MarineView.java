@@ -70,7 +70,7 @@ public final class MarineView {
 
     // must match WoofScreen.extractBackground
     public static boolean worldHidden() {
-        return !frame && !ReplayView.world() && Minecraft.getInstance().gui.screen() instanceof DoomScreen;
+        return !frame && !ReplayView.frame() && Minecraft.getInstance().gui.screen() instanceof DoomScreen;
     }
 
     static WoofEngine.Pin pin() {
@@ -113,7 +113,7 @@ public final class MarineView {
         final RenderTarget main = ctx.gameRenderer().mainRenderTarget();
         final boolean zeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
         final Matrix4f clip = cam.viewRotationMatrix == null ? null
-            : new Matrix4f(cam.projectionMatrix).mul(cam.viewRotationMatrix).mul(new Matrix4f().set(FreeCamera.mapToWorld()));
+            : new Matrix4f(cam.projectionMatrix).mul(cam.viewRotationMatrix).mul(WorldPass.MAP_TO_WORLD);
         if (!pass.merge(main.getColorTextureView(), main.getDepthTextureView(), shown.x(), shown.y(), shown.w(), shown.h(), main.height,
             cam.projectionMatrix.m22(), cam.projectionMatrix.m32(), zeroToOne, mergeSmoothed, clip) && pass.mergeFailure() != null
             && told != pass) {

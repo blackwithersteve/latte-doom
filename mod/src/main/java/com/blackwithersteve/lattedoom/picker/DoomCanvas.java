@@ -1,33 +1,34 @@
-package com.blackwithersteve.lattedoom.run;
-
-import com.blackwithersteve.lattedoom.picker.DoomPatch;
-import com.blackwithersteve.lattedoom.picker.PickerArt;
+package com.blackwithersteve.lattedoom.picker;
 
 import java.util.Locale;
 
-final class DoomCanvas {
-    static final int W = 320, H = 200;
-    static final int[] GOLD = {255, 215, 80}, GREEN = {128, 255, 32}, GRAY = {190, 190, 190}, WHITE = {255, 255, 255}, DIM = {90, 90, 90};
-    static final int[] RED = {255, 70, 60};
+public final class DoomCanvas {
+    public static final int W = 320, H = 200;
+    public static final int[] GOLD = {255, 215, 80}, GREEN = {128, 255, 32}, GRAY = {190, 190, 190}, WHITE = {255, 255, 255};
+    public static final int[] DIM = {90, 90, 90}, RED = {255, 70, 60};
 
-    final PickerArt art;
-    final int[] out;
+    private final PickerArt art;
+    private final int[] out;
 
-    DoomCanvas(PickerArt art, int[] out) {
+    public DoomCanvas(PickerArt art, int[] out) {
         this.art = art;
         this.out = out;
     }
 
-    void flat(byte[] f, double amount) {
+    public void flat(byte[] f) {
         for (int y = 0; y < H; y++) {
             for (int x = 0; x < W; x++) {
                 out[y * W + x] = 0xFF000000 | art.palette[f[(y % 64) * 64 + (x % 64)] & 0xFF];
             }
         }
+    }
+
+    public void flat(byte[] f, double amount) {
+        flat(f);
         shade(0, 0, W, H, amount);
     }
 
-    void shade(int x0, int y0, int x1, int y1, double amount) {
+    public void shade(int x0, int y0, int x1, int y1, double amount) {
         for (int y = Math.max(0, y0); y < Math.min(H, y1); y++) {
             for (int x = Math.max(0, x0); x < Math.min(W, x1); x++) {
                 final int c = out[y * W + x];
@@ -38,7 +39,7 @@ final class DoomCanvas {
         }
     }
 
-    void fill(int x0, int y0, int x1, int y1, int[] rgb) {
+    public void fill(int x0, int y0, int x1, int y1, int[] rgb) {
         for (int y = Math.max(0, y0); y < Math.min(H, y1); y++) {
             for (int x = Math.max(0, x0); x < Math.min(W, x1); x++) {
                 out[y * W + x] = 0xFF000000 | rgb[0] << 16 | rgb[1] << 8 | rgb[2];
@@ -46,7 +47,7 @@ final class DoomCanvas {
         }
     }
 
-    void patch(DoomPatch d, int x, int y, int[] tint) {
+    public void patch(DoomPatch d, int x, int y, int[] tint) {
         if (d == null) {
             return;
         }
@@ -66,7 +67,7 @@ final class DoomCanvas {
         }
     }
 
-    void scaled(DoomPatch d, int x, int y, double k) {
+    public void scaled(DoomPatch d, int x, int y, double k) {
         if (d == null) {
             return;
         }
@@ -86,7 +87,7 @@ final class DoomCanvas {
         return ch == ' ' ? null : art.glyphs.get(ch);
     }
 
-    int text(String s, int x, int y, int[] tint) {
+    public int text(String s, int x, int y, int[] tint) {
         final String u = s.toUpperCase(Locale.ROOT);
         for (int i = 0; i < u.length(); i++) {
             final char ch = u.charAt(i);
@@ -101,7 +102,7 @@ final class DoomCanvas {
         return x;
     }
 
-    int width(String s) {
+    public int width(String s) {
         final String u = s.toUpperCase(Locale.ROOT);
         int total = 0;
         for (int i = 0; i < u.length(); i++) {
@@ -111,14 +112,14 @@ final class DoomCanvas {
         return total;
     }
 
-    String fit(String s, int most) {
+    public String fit(String s, int most) {
         while (width(s) > most && s.length() > 1) {
             s = s.substring(0, s.length() - 1);
         }
         return s;
     }
 
-    String shorten(String s, int most) {
+    public String shorten(String s, int most) {
         final String[] words = s.split(" ");
         for (int i = words.length - 1; i >= 0 && width(String.join(" ", words)) > most; i--) {
             if (words[i].length() > 5) {
@@ -128,20 +129,20 @@ final class DoomCanvas {
         return fit(String.join(" ", words), most);
     }
 
-    void centred(String s, int x0, int x1, int y, int[] tint) {
+    public void centred(String s, int x0, int x1, int y, int[] tint) {
         text(s, x0 + Math.floorDiv(x1 - x0 - width(s), 2), y, tint);
     }
 
-    void right(String s, int x1, int y, int[] tint) {
+    public void right(String s, int x1, int y, int[] tint) {
         text(s, x1 - width(s), y, tint);
     }
 
-    void button(String label, int x0, int x1, int y, int[] tint) {
+    public void button(String label, int x0, int x1, int y, int[] tint) {
         shade(x0, y, x1, y + 15, 0.3);
         centred(label, x0, x1, y + 4, tint);
     }
 
-    void scrollbar(int x, int y0, int y1, int total, int first, int rows) {
+    public void scrollbar(int x, int y0, int y1, int total, int first, int rows) {
         if (total <= rows) {
             return;
         }
@@ -152,7 +153,7 @@ final class DoomCanvas {
         }
     }
 
-    static String roman(int n) {
+    public static String roman(int n) {
         final String[] r = {"", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"};
         return n >= 0 && n < r.length ? r[n] : Integer.toString(n);
     }

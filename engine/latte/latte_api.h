@@ -67,11 +67,9 @@ enum
     LATTE_DEMO_RECORDING,
     LATTE_DEFAULT_COMPLEVEL,
     LATTE_DEMO_SKIPPING,
-    LATTE_REPLAY_RECORDING,
-    LATTE_REPLAY_STEVE,
-    LATTE_REPLAY_DRIVE,
     LATTE_REPLAY_LOST,    // 1 + the first tic out of step with the recording, 0 in step
     LATTE_REPLAY_CHECKED,
+    LATTE_LEVEL_EPOCH,    // counts the levels set up
 };
 enum
 {
@@ -80,12 +78,6 @@ enum
     LATTE_DEMO_JOIN,
     LATTE_DEMO_STOP,
     LATTE_DEMO_FORWARD,
-};
-enum
-{
-    LATTE_REC_DRIVE = 1, LATTE_REC_BOXES, LATTE_REC_CARRY, LATTE_REC_SPOT, LATTE_REC_STRIKE, LATTE_REC_DAMAGE, LATTE_REC_SEQ,
-    LATTE_REC_SHIELD, LATTE_REC_MC, LATTE_REC_GUARD, LATTE_REC_LIMITS, LATTE_REC_ONWARD, LATTE_REC_FELL, LATTE_REC_MEND,
-    LATTE_REC_BLOCK, LATTE_REC_KINDS
 };
 enum
 {
@@ -141,7 +133,6 @@ LATTE_API void latte_set_focus(int focused);
 LATTE_API void latte_demo_name(const char *text, int join);
 LATTE_API void latte_demo_bar(int speed);
 LATTE_API void latte_demo_action(int action);
-LATTE_API void latte_replay_mc(const unsigned char *data, int len);
 LATTE_API void latte_replay_load(const unsigned char *lump, int size);
 LATTE_API void latte_replay_record(int on);
 
@@ -205,22 +196,31 @@ LATTE_API int latte_lump_read(int num, void *dst, int cap);
 enum
 {
     LATTE_HOST_SEQ, LATTE_HOST_GAMETIC, LATTE_HOST_FLAGS, LATTE_HOST_X, LATTE_HOST_Y, LATTE_HOST_Z, LATTE_HOST_FLOORZ,
-    LATTE_HOST_CEILINGZ, LATTE_HOST_ANGLE, LATTE_HOST_PUSHX, LATTE_HOST_PUSHY, LATTE_HOST_PUSHZ, LATTE_HOST_TELEPORT_SEQ,
+    LATTE_HOST_CEILINGZ, LATTE_HOST_ANGLE, LATTE_HOST_PUSHX, LATTE_HOST_PUSHY, LATTE_HOST_PUSHZ, LATTE_HOST_LEVEL,
     LATTE_HOST_REACTION, LATTE_HOST_TELEPORT_GEN, LATTE_HOST_RESULT_INTS
 };
+// no LATCHED: the tic is DOOM's own (a teleporter's freeze, a death)
 enum
 {
     LATTE_HOST_LATCHED = 1,
-    LATTE_HOST_MOVED = 2,
-    LATTE_HOST_REFUSED = 4,
-    LATTE_HOST_CLAMPED = 8,
+    LATTE_HOST_MOVED = 2,    // the marine stands on the last spot
+    LATTE_HOST_REFUSED = 4,  // a step of the walk refused: the marine went on in one piece or is put there
+    LATTE_HOST_PLACED = 8,   // put on a spot without a walk (too far, or no walk led there)
     LATTE_HOST_TELEPORTED = 16,
-    LATTE_HOST_STALE = 32,
-    LATTE_HOST_FLYING = 64,
+    LATTE_HOST_STALE = 32,   // left out: a spot from before a teleport or from another level
+};
+enum
+{
+    LATTE_SPOT_FLOOR = 1,    // the feet on DOOM's floor: the marine's z is that floor's, whatever moved it
+    LATTE_SPOT_STANDING = 2, // on any ground, a block's top too
+    LATTE_SPOT_GHOST = 4,    // a spectator: put there, touching nothing, seen and hurt by nothing
+    LATTE_SPOT_POSTED = 7,
 };
 LATTE_API void latte_set_host_drive(int on);
-LATTE_API void latte_post_host_spot(int seq, int x, int y, int above, int angle, int pitch, int buttons, int gen);
-LATTE_API void latte_post_host_standing(int standing);
+// z: the feet; vz: speed down, units a tic; gen: the body's last teleport; epoch: LATTE_LEVEL_EPOCH
+LATTE_API void latte_post_host_spot(int seq, int x, int y, int z, int vz, int angle, int pitch, int buttons, int gen, int epoch,
+                                    int flags);
+LATTE_API void latte_post_host_pause(int paused);
 LATTE_API int latte_host_result(int *out, int cap);
 enum { LATTE_CLIP_BLOCKED = 1, LATTE_CLIP_SLID = 2, LATTE_CLIP_SECTOR_ROOM = 16 };
 LATTE_API int latte_host_clip(int x, int y, int z, int dx, int dy, int *out);
@@ -230,24 +230,37 @@ enum { LATTE_GUARD_ANY = 0, LATTE_GUARD_PROJECTILE = 1, LATTE_GUARD_BLAST = 2, L
 LATTE_API void latte_post_host_guard(int armor, int toughness, int any, int projectile, int blast, int fire, int resistance);
 LATTE_API void latte_post_host_limits(int vitality, int plating);
 LATTE_API void latte_post_host_fell(int id);
-// amounts in DOOM's points; epoch: the level they were measured in
+// amounts in DOOM's points; epoch: LATTE_LEVEL_EPOCH at the measure
 enum { LATTE_MEND_HEAL = 1, LATTE_MEND_OVER, LATTE_MEND_HARM };
 LATTE_API void latte_post_host_mend(int epoch, int kind, int amount);
-// latte_run_state's fields; the multiplier in tenths
+// latte_run_state's fields; the share in thousandths, the three scores in percent
 enum
 {
     LATTE_RUN_SERIAL, LATTE_RUN_SHOWN, LATTE_RUN_LANDED, LATTE_RUN_KILLS, LATTE_RUN_ITEMS, LATTE_RUN_SECRETS, LATTE_RUN_PAR,
-    LATTE_RUN_WAITING, LATTE_RUN_BAR_X, LATTE_RUN_BAR_Y, LATTE_RUN_BAR_W, LATTE_RUN_BAR_H, LATTE_RUN_PACT, LATTE_RUN_TOTAL,
-    LATTE_RUN_MULT, LATTE_RUN_INTS
+    LATTE_RUN_WAITING, LATTE_RUN_BAR_X, LATTE_RUN_BAR_Y, LATTE_RUN_BAR_W, LATTE_RUN_BAR_H, LATTE_RUN_CARD, LATTE_RUN_TOTAL,
+    LATTE_RUN_SHARE, LATTE_RUN_PCT_KILLS, LATTE_RUN_PCT_ITEMS, LATTE_RUN_PCT_SECRETS, LATTE_RUN_UNDER_PAR, LATTE_RUN_INTS
 };
+// thousandths: TAKEN to MONSTER_HEALTH, LIGHT, END_SHARE; RISE_CHANCE of 256; RISE_AFTER in tics
 enum
 {
-    LATTE_PACT_NONE, LATTE_PACT_SWIFT, LATTE_PACT_THICK, LATTE_PACT_NIGHT, LATTE_PACT_LEAN, LATTE_PACT_ECHOES, LATTE_PACT_GLASS,
-    LATTE_PACTS
+    LATTE_RULE_DAMAGE_TAKEN, LATTE_RULE_HEALING, LATTE_RULE_MONSTER_HEALTH, LATTE_RULE_FAST, LATTE_RULE_LIGHT,
+    LATTE_RULE_RISE_CHANCE, LATTE_RULE_RISE_AFTER, LATTE_RULE_RISE_TIMES, LATTE_RULE_VITALITY, LATTE_RULE_PLATING,
+    LATTE_RULE_END_KILLS, LATTE_RULE_END_ITEMS, LATTE_RULE_END_SECRETS, LATTE_RULE_END_PAR, LATTE_RULE_END_SHARE,
+    LATTE_RULE_END_ROW, LATTE_RULES
 };
+// inside latte_init or latte_tick at a level's setup, never for a demo; unanswered: DOOM as it is
+typedef void (*latte_level_hook_t)(int episode, int map, int skill, int card, int commercial);
+LATTE_API void latte_set_level_hook(latte_level_hook_t hook);
+LATTE_API void latte_set_level_rules(const int *rules, int n);
+// picked -1: the STEVE screen opens, to be answered with latte_set_configs; else a name's number
+typedef void (*latte_configs_hook_t)(int picked);
+LATTE_API void latte_set_configs_hook(latte_configs_hook_t hook);
+// names: count of them, each ended by a 0; active: the one that holds
+LATTE_API void latte_set_configs(const char *names, int count, int active);
 LATTE_API int latte_run_state(int *out, int cap);
 LATTE_API int latte_run_next(char *out, int cap);
-LATTE_API void latte_post_run_go(int pact);
+// card: the host's own number for the card taken, 1 to 1023, 0 none
+LATTE_API void latte_post_run_go(int card);
 LATTE_API void latte_post_host_xp(int level);
 // since the last call; each: kind, two values, x, y, z
 LATTE_API int latte_host_events(int *out, int cap);
@@ -270,11 +283,14 @@ enum
     LATTE_SALVAGE_SHOTGUN, LATTE_SALVAGE_SUPERSHOTGUN, LATTE_SALVAGE_CHAINGUN, LATTE_SALVAGE_LAUNCHER,
     LATTE_SALVAGE_PLASMA, LATTE_SALVAGE_BFG,
 };
+// out3: a thing type's editor number, spawn health and its sprite's four letters, the first lowest
+LATTE_API int latte_thing_info(int type, int *out3);
 // out7: type, x, y, z, radius, height, health of the aimed thing; eye: above the feet
 LATTE_API int latte_steve_target(int angle, int pitch, int eye, int range, int *out7);
 LATTE_API void latte_post_host_strike(int damage, int range, int angle, int pitch, int eye);
 // id: each thing's last field in the snapshot
 LATTE_API void latte_post_host_damage(int id, int damage);
+// out3: x, y and a kick up owed by DOOM's momentum since the last call
 LATTE_API int latte_host_take_carry(int *out);
 
 enum

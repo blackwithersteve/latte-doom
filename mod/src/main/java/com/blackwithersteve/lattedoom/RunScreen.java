@@ -1,5 +1,6 @@
 package com.blackwithersteve.lattedoom;
 
+import com.blackwithersteve.lattedoom.config.SteveLevel;
 import com.blackwithersteve.lattedoom.engine.WoofEngine;
 import com.blackwithersteve.lattedoom.picker.PickerArt;
 import com.blackwithersteve.lattedoom.run.Altar;
@@ -9,15 +10,12 @@ import com.blackwithersteve.lattedoom.run.PactFrame;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.PlayerFaceExtractor;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.server.IntegratedServer;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -25,44 +23,63 @@ import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
-import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 import java.util.UUID;
 
-final class RunScreen extends Screen {
-    private static final Identifier TEXTURE = Identifier.fromNamespaceAndPath("lattedoom", "run");
+final class RunScreen extends FrameScreen {
     private static final Identifier BAR = Identifier.withDefaultNamespace("hud/experience_bar_background"),
         PROGRESS = Identifier.withDefaultNamespace("hud/experience_bar_progress");
     private final WoofEngine engine;
     private final PickerArt art;
     private final Altar altar;
     private final String next;
+    private final SteveLevel level;
     private Pact pact, dealt;
-    private int chosen; // WoofNative.PACT_*
-    private final long openedAt = System.nanoTime();
-    private final int[] frame = new int[AltarFrame.W * AltarFrame.H];
-    private int[] shown;
-    private DynamicTexture texture;
-    private boolean whole, done;
-    private int pxScale = 1, pxLeft, pxTop;
-    private double left, top, scale = 1;
+    private int chosen; // SteveConfigs.cardId
+    private boolean done;
 
-    private RunScreen(WoofEngine engine, PickerArt art, LocalPlayer p) {
-        super(Component.literal("Steve's altar"));
+    private RunScreen(WoofEngine engine, PickerArt art, LocalPlayer p, SteveLevel level) {
+        super("Steve's altar", "run");
         this.engine = engine;
         this.art = art;
+        this.level = level;
         this.altar = new Altar(SteveAltar.entries(p), p.experienceLevel);
         this.next = engine.nativeApi().runNext();
+        if (!level.altarOpen) {
+            pact = dealt = new Pact(hand());
+        }
     }
 
     static void open(Minecraft mc, WoofEngine engine) {
         final PickerArt art = art(engine);
+        final SteveLevel level = SteveSpoils.level;
         if (art == null || mc.player == null) {
             Latte.LOG.warn("no DOOM art for Steve's altar; the intermission goes on");
             engine.nativeApi().postRunGo(0);
             return;
         }
-        mc.gui.setScreen(new RunScreen(engine, art, mc.player));
+        if (!level.altarOpen && !cards(level)) {
+            engine.nativeApi().postRunGo(0);
+            return;
+        }
+        mc.gui.setScreen(new RunScreen(engine, art, mc.player, level));
+    }
+
+    private static boolean cards(SteveLevel level) {
+        return level.dealt > 0 && !level.deck.isEmpty();
+    }
+
+    private List<Pact.Card> hand() {
+        final List<Pact.Card> deck = new ArrayList<>();
+        for (SteveLevel.Card c : level.deck) {
+            final int id = SteveConfigs.cardId(c.key);
+            if (id > 0) {
+                deck.add(Pact.card(id, c));
+            }
+        }
+        return Pact.deal(deck, level.dealt, new Random());
     }
 
     private static PickerArt art(WoofEngine e) {
@@ -84,22 +101,6 @@ final class RunScreen extends Screen {
     }
 
     @Override
-    protected void init() {
-        final var win = Minecraft.getInstance().getWindow();
-        final int s = Math.min(win.getWidth() / AltarFrame.W, win.getHeight() / AltarFrame.H);
-        whole = s >= 1 && win.getGuiScale() >= 1;
-        if (whole) {
-            pxScale = s;
-            pxLeft = (win.getWidth() - AltarFrame.W * s) / 2;
-            pxTop = (win.getHeight() - AltarFrame.H * s) / 2;
-        } else {
-            scale = Math.min((double) this.width / AltarFrame.W, (double) this.height / AltarFrame.H);
-            left = (this.width - AltarFrame.W * scale) / 2;
-            top = (this.height - AltarFrame.H * scale) / 2;
-        }
-    }
-
-    @Override
     public void tick() {
         final LocalPlayer p = Minecraft.getInstance().player;
         if (p == null || !engine.running()) {
@@ -111,19 +112,11 @@ final class RunScreen extends Screen {
 
     @Override
     public void removed() {
-        if (texture != null) {
-            Minecraft.getInstance().getTextureManager().release(TEXTURE);
-            texture = null;
-        }
+        super.removed();
         if (!done) {
             done = true;
             engine.nativeApi().postRunGo(chosen);
         }
-    }
-
-    @Override
-    public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-        g.fill(0, 0, this.width, this.height, 0xFF000000);
     }
 
     @Override
@@ -135,33 +128,7 @@ final class RunScreen extends Screen {
         } else {
             AltarFrame.draw(altar, art, skull, frame);
         }
-        if (texture == null) {
-            texture = new DynamicTexture("latte-doom run", AltarFrame.W, AltarFrame.H, true);
-            Minecraft.getInstance().getTextureManager().register(TEXTURE, texture);
-            shown = null;
-        }
-        if (shown == null || !Arrays.equals(shown, frame)) {
-            final var pixels = texture.getPixels();
-            for (int y = 0; y < AltarFrame.H; y++) {
-                for (int x = 0; x < AltarFrame.W; x++) {
-                    pixels.setPixel(x, y, frame[y * AltarFrame.W + x]);
-                }
-            }
-            texture.upload();
-            shown = frame.clone();
-        }
-        if (whole) {
-            final float gs = Minecraft.getInstance().getWindow().getGuiScale();
-            g.pose().pushMatrix();
-            g.pose().scale(1.0f / gs, 1.0f / gs);
-            g.blit(RenderPipelines.GUI_TEXTURED, TEXTURE, pxLeft, pxTop, 0.0f, 0.0f, AltarFrame.W * pxScale, AltarFrame.H * pxScale,
-                AltarFrame.W, AltarFrame.H, AltarFrame.W, AltarFrame.H);
-            g.pose().popMatrix();
-        } else {
-            g.blit(RenderPipelines.GUI_TEXTURED, TEXTURE, (int) Math.round(left), (int) Math.round(top), 0.0f, 0.0f,
-                (int) Math.round(AltarFrame.W * scale), (int) Math.round(AltarFrame.H * scale), AltarFrame.W, AltarFrame.H, AltarFrame.W,
-                AltarFrame.H);
-        }
+        blitFrame(g);
         final LocalPlayer p = Minecraft.getInstance().player;
         if (pact != null) {
             return;
@@ -199,15 +166,6 @@ final class RunScreen extends Screen {
             g.pose().translate((float) (left + fx * scale), (float) (top + fy * scale));
             g.pose().scale((float) scale, (float) scale);
         }
-    }
-
-    private double toFrame(double v, boolean across) {
-        if (!whole) {
-            return (v - (across ? left : top)) / scale;
-        }
-        final var win = Minecraft.getInstance().getWindow();
-        return (v * (across ? win.getWidth() : win.getHeight()) / Math.max(1, across ? this.width : this.height)
-            - (across ? pxLeft : pxTop)) / pxScale;
     }
 
     @Override
@@ -264,7 +222,7 @@ final class RunScreen extends Screen {
     private void act() {
         if (pact != null) {
             if (pact.takeBack()) {
-                pact = null;
+                pact = level.altarOpen ? null : pact;
                 return;
             }
             final Integer took = pact.takeChoice();
@@ -279,7 +237,11 @@ final class RunScreen extends Screen {
             buy(altar.buySlot(), o.key());
         }
         if (altar.takeLeave()) {
-            pact = dealt != null ? dealt : (dealt = new Pact(Pact.deal(new Random())));
+            if (cards(level)) {
+                pact = dealt != null ? dealt : (dealt = new Pact(hand()));
+            } else {
+                Minecraft.getInstance().gui.setScreen(null);
+            }
         }
     }
 

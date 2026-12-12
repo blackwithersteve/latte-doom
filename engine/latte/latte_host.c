@@ -28,10 +28,19 @@
 #include "w_wad.h"
 
 static SDL_SpinLock post_lock;
-static struct { int seq, x, y, above, angle, pitch, fresh, gen, standing; } post = {.seq = -1, .gen = -1}, spot;
+// z: the feet; vz: speed down, units a tic; flags: LATTE_SPOT_*
+typedef struct { int seq, x, y, z, vz, angle, pitch, flags, gen, epoch; } spot_t;
+#define SPOTS 8
+#define SPOT_VZ_MOST (64 * FRACUNIT)
+static spot_t post_q[SPOTS], spots[SPOTS];
+static int post_n, spot_n;
+static volatile int post_pause;
 static int post_buttons, post_shield, post_weapon;
 static int post_guard[7], post_limits[2];
 static volatile int drive;
+// owed to the body by DOOM's momentum; z: kicks up or down
+static fixed_t carry_x, carry_y, carry_z;
+static int carry_level = -1;
 
 #define MAX_STRIKES 4
 static int post_strikes[MAX_STRIKES][5];
@@ -46,36 +55,26 @@ static int post_fell_n;
 static int post_mends[MAX_MENDS][3];
 static int post_mend_n;
 
-extern boolean latte_replay_steve(void), latte_replay_steve_playing(void);
-extern int latte_replay_drive(void), latte_rules(void);
-extern void latte_replay_put(int kind, const int *v, int n);
-extern int latte_replay_get(int kind, int *v, int most);
-extern void latte_replay_carry_taken(void);
-
-static boolean Driving(void)
+static boolean Recording(void)
 {
-    return latte_replay_steve_playing() ? latte_replay_drive() : drive;
-}
-
-static boolean Barred(void)
-{
-    return (demoplayback || demorecording) && !latte_replay_steve();
+    return demorecording;
 }
 
 boolean latte_host_barred(void)
 {
-    return Barred();
-}
-
-int latte_host_drive_now(void)
-{
-    return drive;
+    return demoplayback || Recording();
 }
 
 void latte_set_host_drive(int on)
 {
     drive = on != 0;
+    if (!drive)
+    {
+        post_pause = 0;
+    }
+    carry_x = carry_y = carry_z = 0;
     SDL_LockSpinlock(&post_lock);
+    post_n = 0;
     post_strike_n = 0;
     post_damage_n = 0;
     post_fell_n = 0;
@@ -168,19 +167,24 @@ int latte_steve_target(int angle, int pitch, int eye, int range, int *out)
     return 1;
 }
 
-void latte_post_host_spot(int seq, int x, int y, int above, int angle, int pitch, int buttons, int gen)
+void latte_post_host_spot(int seq, int x, int y, int z, int vz, int angle, int pitch, int buttons, int gen, int epoch, int flags)
 {
+    const spot_t s = {seq, x, y, z, CLAMP(vz, -SPOT_VZ_MOST, SPOT_VZ_MOST), angle, pitch, flags & LATTE_SPOT_POSTED, gen, epoch};
     SDL_LockSpinlock(&post_lock);
-    post.seq = seq;
-    post.gen = gen;
-    post.x = x;
-    post.y = y;
-    post.above = MAX(above, 0);
-    post.angle = angle;
-    post.pitch = pitch;
+    if (post_n == SPOTS)
+    {
+        // the oldest goes: the walk to the next one passes by it
+        memmove(post_q, post_q + 1, sizeof(spot_t) * (SPOTS - 1));
+        post_n--;
+    }
+    post_q[post_n++] = s;
     post_buttons = buttons;
-    post.fresh = 1;
     SDL_UnlockSpinlock(&post_lock);
+}
+
+void latte_post_host_pause(int paused)
+{
+    post_pause = paused != 0;
 }
 
 void latte_post_host_buttons(int buttons)
@@ -213,8 +217,8 @@ void latte_post_host_guard(int armor, int toughness, int any, int projectile, in
 void latte_post_host_limits(int vitality, int plating)
 {
     SDL_LockSpinlock(&post_lock);
-    post_limits[0] = CLAMP(vitality, 0, 6);
-    post_limits[1] = CLAMP(plating, 0, 6);
+    post_limits[0] = CLAMP(vitality, 0, 255);
+    post_limits[1] = CLAMP(plating, 0, 255);
     SDL_UnlockSpinlock(&post_lock);
 }
 
@@ -251,46 +255,30 @@ int latte_host_events(int *out, int cap)
     return n;
 }
 
-void latte_post_host_standing(int standing)
-{
-    SDL_LockSpinlock(&post_lock);
-    post.standing = standing;
-    SDL_UnlockSpinlock(&post_lock);
-}
-
 mobj_t *latte_host_mo;
 static player_t *latched;
 static int latched_tic = -1;
-static int teleport_seq = -1;
-static int fog_seq = -1;
 static int teleport_gen, ring_lo = 1, tele_epoch = -1;
 static int tele_ring[LATTE_TELE_RING * LATTE_TELE_INTS];
-static int mark_tic = -1, mark_kinds;
-static const mobj_t *latched_body;
-static int latched_epoch = -1;
+static int mark_tic = -1;
 extern int latte_level_epoch;
-static fixed_t push_x, push_y, push_ox, push_oy, push_left_x, push_left_y;
-static mobj_t *push_mo;
-static fixed_t carry_x, carry_y;
-static mobj_t *flight_mo;
-static fixed_t entry_momz;
-static boolean push_from_floor;
-static int land_seq = -1;
+static int standing, took_seq = -1;
+#define GHOST_CHEATS (CF_NOTARGET | CF_GODMODE)
+#define GHOST_FLAGS (MF_SOLID | MF_SHOOTABLE)
+static int ghost, ghost_cheats;
+static mobj_t *ghost_mo;
+static mobjflag_t ghost_flags;
 static int res[LATTE_HOST_RESULT_INTS];
 static int res_flags;
 
-static boolean Allowed(const player_t *player)
-{
-    if (player != &players[consoleplayer] || netgame || (demorecording && !latte_replay_steve()))
-    {
-        return false;
-    }
-    return Driving() && !Barred();
-}
-
 static boolean Live(const player_t *player)
 {
-    return Driving() && player == &players[consoleplayer] && !netgame && !Barred();
+    return drive && player == &players[consoleplayer] && !netgame && !latte_host_barred();
+}
+
+static boolean Allowed(const player_t *player)
+{
+    return Live(player);
 }
 
 boolean latte_host_live(void)
@@ -300,7 +288,7 @@ boolean latte_host_live(void)
 
 static boolean SteveBody(const mobj_t *mo)
 {
-    return mo && mo == players[consoleplayer].mo && Live(&players[consoleplayer]) && latte_rules() >= 1;
+    return mo && mo == players[consoleplayer].mo && Live(&players[consoleplayer]);
 }
 
 boolean latte_host_beyond_reach(const mobj_t *actor, const mobj_t *target)
@@ -362,15 +350,16 @@ boolean latte_host_salvages(mobj_t *special, const player_t *player)
 
 static int vitality, plating;
 static int guard[7];
+extern int latte_rule(int which);
 
 int latte_host_health_cap(const player_t *player, int doom)
 {
-    return Live(player) ? doom + 25 * vitality : doom;
+    return Live(player) ? doom + latte_rule(LATTE_RULE_VITALITY) * vitality : doom;
 }
 
 int latte_host_armor_cap(const player_t *player, int doom)
 {
-    return Live(player) ? doom + 50 * plating : doom;
+    return Live(player) ? doom + latte_rule(LATTE_RULE_PLATING) * plating : doom;
 }
 
 boolean latte_host_armor(player_t *player, int armortype)
@@ -388,30 +377,10 @@ boolean latte_host_armor(player_t *player, int armortype)
 
 static int PostShield(void)
 {
-    int up;
-    if (latte_replay_steve_playing())
-    {
-        return latte_replay_get(LATTE_REC_SHIELD, &up, 1) == 1 ? up : 0;
-    }
     SDL_LockSpinlock(&post_lock);
-    up = post_shield;
+    const int up = post_shield;
     SDL_UnlockSpinlock(&post_lock);
-    latte_replay_put(LATTE_REC_SHIELD, &up, 1);
     return up;
-}
-
-static int PostSeq(int fallback)
-{
-    int seq;
-    if (latte_replay_steve_playing())
-    {
-        return latte_replay_get(LATTE_REC_SEQ, &seq, 1) == 1 ? seq : fallback;
-    }
-    SDL_LockSpinlock(&post_lock);
-    seq = post.seq;
-    SDL_UnlockSpinlock(&post_lock);
-    latte_replay_put(LATTE_REC_SEQ, &seq, 1);
-    return seq;
 }
 
 boolean latte_host_blocks(const mobj_t *target, const mobj_t *inflictor, const mobj_t *source, int damage)
@@ -441,6 +410,25 @@ boolean latte_host_voice(mobj_t *mo, boolean died)
     return true;
 }
 
+int latte_thing_info(int type, int *out)
+{
+    if (type < 0 || type >= num_mobj_types)
+    {
+        return 0;
+    }
+    const mobjinfo_t *info = &mobjinfo[type];
+    const int state = info->spawnstate, sprite = state >= 0 && state < num_states ? states[state].sprite : -1;
+    const char *name = sprite >= 0 && sprite < num_sprites && sprnames[sprite] ? sprnames[sprite] : "";
+    out[0] = info->doomednum;
+    out[1] = info->spawnhealth;
+    out[2] = 0;
+    for (int i = 0; i < 4 && name[i]; i++)
+    {
+        out[2] |= (name[i] & 0xff) << (8 * i);
+    }
+    return 1;
+}
+
 void latte_host_killed(const mobj_t *source, const mobj_t *target)
 {
     if (source && source->player && Live(source->player) && (target->flags & MF_COUNTKILL))
@@ -449,56 +437,13 @@ void latte_host_killed(const mobj_t *source, const mobj_t *target)
     }
 }
 
-// the same on every replay
-static int PlaceOf(const mobj_t *mo)
-{
-    int i = 0;
-    for (thinker_t *th = thinkercap.next; th != &thinkercap; th = th->next)
-    {
-        if (th->function.p1 == (actionf_p1)P_MobjThinker)
-        {
-            if ((const mobj_t *)th == mo)
-            {
-                return i;
-            }
-            i++;
-        }
-    }
-    return -1;
-}
-
 static boolean Tree(const mobj_t *mo)
 {
     return mo->sprite == SPR_TRE1 || mo->sprite == SPR_TRE2;
 }
 
-static mobj_t *ThingAt(int place)
-{
-    int i = 0;
-    for (thinker_t *th = thinkercap.next; th != &thinkercap && place >= 0; th = th->next)
-    {
-        if (th->function.p1 == (actionf_p1)P_MobjThinker && i++ == place)
-        {
-            return (mobj_t *)th;
-        }
-    }
-    return NULL;
-}
-
 int latte_blast_now, latte_fire_now, latte_shot_now; // set while p_map.c's blast or hitscan, or the Archvile's flame, runs
 int latte_host_raw; // set while a lethal Minecraft hurt, its armour applied, runs
-static boolean restate = true;
-
-void latte_host_restate(void)
-{
-    restate = true;
-}
-
-void latte_host_guard_reset(void)
-{
-    memset(guard, 0, sizeof(guard));
-    vitality = plating = 0;
-}
 
 static int Kind(const mobj_t *inflictor, const mobj_t *source, method_t mod)
 {
@@ -519,8 +464,7 @@ static int Kind(const mobj_t *inflictor, const mobj_t *source, method_t mod)
 
 int latte_host_guard(player_t *player, const mobj_t *inflictor, const mobj_t *source, int damage, method_t mod)
 {
-    if (damage <= 0 || !player || player != &players[consoleplayer] || !Live(player) || damage >= 1000 || mod == MOD_Telefrag
-        || latte_host_raw)
+    if (damage <= 0 || !Live(player) || damage >= 1000 || mod == MOD_Telefrag || latte_host_raw)
     {
         return damage;
     }
@@ -602,6 +546,58 @@ static mobj_t *ThingNamed(int id)
     return NULL;
 }
 
+static boolean pause_now;
+
+// once a tic, in G_Ticker before its basetic: P_Ticker must read the same word
+boolean latte_host_pause_latch(void)
+{
+    pause_now = post_pause && drive;
+    // G_Ticker reads no command of a paused tic; a save from Woof's menu rides in one
+    if (pause_now && netcmds[consoleplayer].buttons & BT_SPECIAL
+        && (netcmds[consoleplayer].buttons & BT_SPECIALMASK) == BTS_SAVEGAME)
+    {
+        gameaction = ga_savegame;
+    }
+    return pause_now;
+}
+
+boolean latte_host_paused(void)
+{
+    return pause_now;
+}
+
+static void Ghost(player_t *player, boolean on)
+{
+    mobj_t *mo = player->mo;
+    if (on)
+    {
+        if (!ghost)
+        {
+            ghost = 1;
+            ghost_cheats = ~player->cheats & GHOST_CHEATS;
+            player->cheats |= ghost_cheats;
+        }
+        if (ghost_mo != mo && mo->health > 0)
+        {
+            ghost_mo = mo;
+            ghost_flags = mo->flags & GHOST_FLAGS;
+            mo->flags &= ~(mobjflag_t)GHOST_FLAGS;
+        }
+    }
+    else if (ghost)
+    {
+        ghost = 0;
+        player->cheats &= ~ghost_cheats;
+        if (ghost_mo == mo && mo->health > 0)
+        {
+            mo->flags |= ghost_flags;
+        }
+        ghost_mo = NULL;
+        ghost_cheats = 0;
+        ghost_flags = 0;
+    }
+}
+
 boolean latte_host_latch(player_t *player)
 {
     if (!Allowed(player))
@@ -610,153 +606,55 @@ boolean latte_host_latch(player_t *player)
     }
     latched = player;
     latched_tic = gametic;
-    const boolean replayed = latte_replay_steve_playing();
-    if (replayed)
-    {
-        int v[9];
-        if (latte_replay_get(LATTE_REC_SPOT, v, 9) == 9)
-        {
-            spot.seq = v[0];
-            spot.x = v[1];
-            spot.y = v[2];
-            spot.above = v[3];
-            spot.angle = v[4];
-            spot.pitch = v[5];
-            spot.fresh = v[6];
-            spot.gen = v[7];
-            spot.standing = v[8];
-        }
-        else
-        {
-            spot.fresh = 0;
-        }
-    }
-    else
-    {
-        SDL_LockSpinlock(&post_lock);
-        spot = post;
-        post.fresh = 0;
-        SDL_UnlockSpinlock(&post_lock);
-        const int v[9] = {spot.seq, spot.x, spot.y, spot.above, spot.angle, spot.pitch, spot.fresh, spot.gen, spot.standing};
-        latte_replay_put(LATTE_REC_SPOT, v, 9);
-    }
-    if (replayed)
-    {
-        int v[7];
-        if (latte_replay_get(LATTE_REC_GUARD, v, 7) == 7)
-        {
-            memcpy(guard, v, sizeof(guard));
-        }
-        if (latte_replay_get(LATTE_REC_LIMITS, v, 2) == 2)
-        {
-            vitality = v[0];
-            plating = v[1];
-        }
-    }
-    else
-    {
-        int g[7], l[2];
-        SDL_LockSpinlock(&post_lock);
-        memcpy(g, post_guard, sizeof(g));
-        memcpy(l, post_limits, sizeof(l));
-        SDL_UnlockSpinlock(&post_lock);
-        if (restate || memcmp(g, guard, sizeof(g)))
-        {
-            memcpy(guard, g, sizeof(guard));
-            latte_replay_put(LATTE_REC_GUARD, guard, 7);
-        }
-        if (restate || l[0] != vitality || l[1] != plating)
-        {
-            vitality = l[0];
-            plating = l[1];
-            latte_replay_put(LATTE_REC_LIMITS, l, 2);
-        }
-        restate = false;
-    }
+    spot_n = 0;
     res_flags = LATTE_HOST_LATCHED;
-    if (player->mo != latched_body || latte_level_epoch != latched_epoch)
+    SDL_LockSpinlock(&post_lock);
+    spot_n = post_n;
+    memcpy(spots, post_q, sizeof(spot_t) * post_n);
+    post_n = 0;
+    memcpy(guard, post_guard, sizeof(guard));
+    vitality = post_limits[0];
+    plating = post_limits[1];
+    SDL_UnlockSpinlock(&post_lock);
+    int kept = 0;
+    for (int i = 0; i < spot_n; i++)
     {
-        latched_epoch = latte_level_epoch;
-        latched_body = player->mo;
-        teleport_seq = MAX(spot.seq, teleport_seq);
-        fog_seq = MAX(spot.seq, fog_seq);
-    }
-    boolean by_gen = spot.gen >= 0;
-    if (spot.fresh && (by_gen ? spot.seq <= fog_seq || spot.gen < teleport_gen : spot.seq <= teleport_seq))
-    {
-        spot.fresh = 0;
-        res_flags |= LATTE_HOST_STALE;
-    }
-    if (spot.fresh)
-    {
-        player->mo->angle = (angle_t)spot.angle;
-        player->pitch = spot.pitch;
-    }
-    int strikes[MAX_STRIKES][5], damages[MAX_DAMAGES][2];
-    int n = 0, nd = 0;
-    mobj_t *hit[MAX_DAMAGES];
-    if (replayed)
-    {
-        while (n < MAX_STRIKES && latte_replay_get(LATTE_REC_STRIKE, strikes[n], 5) == 5)
+        const spot_t s = spots[i];
+        boolean gen = s.gen == teleport_gen, level = s.epoch == latte_level_epoch;
+        if (!gen || !level)
         {
-            n++;
+            res_flags |= LATTE_HOST_STALE;
+            continue;
         }
-        while (nd < MAX_DAMAGES && latte_replay_get(LATTE_REC_DAMAGE, damages[nd], 2) == 2)
-        {
-            hit[nd] = ThingAt(damages[nd][0]);
-            nd++;
-        }
+        spots[kept++] = s;
     }
-    else
+    spot_n = kept;
+    if (spot_n > 0)
     {
-        SDL_LockSpinlock(&post_lock);
-        n = post_strike_n;
-        nd = post_damage_n;
-        memcpy(strikes, post_strikes, sizeof(strikes));
-        memcpy(damages, post_damages, sizeof(damages));
-        post_strike_n = 0;
-        post_damage_n = 0;
-        SDL_UnlockSpinlock(&post_lock);
-        for (int i = 0; i < n; i++)
-        {
-            latte_replay_put(LATTE_REC_STRIKE, strikes[i], 5);
-        }
-        for (int i = 0; i < nd; i++)
-        {
-            hit[i] = ThingNamed(damages[i][0]);
-            const int v[2] = {hit[i] ? PlaceOf(hit[i]) : -1, damages[i][1]};
-            latte_replay_put(LATTE_REC_DAMAGE, v, 2);
-        }
+        const spot_t *s = &spots[spot_n - 1];
+        player->mo->angle = (angle_t)s->angle;
+        player->pitch = s->pitch;
+        standing = (s->flags & LATTE_SPOT_STANDING) != 0;
+        Ghost(player, (s->flags & LATTE_SPOT_GHOST) != 0);
+    }
+    int strikes[MAX_STRIKES][5], damages[MAX_DAMAGES][2], fells[MAX_FELLS], mends[MAX_MENDS][3];
+    SDL_LockSpinlock(&post_lock);
+    const int n = post_strike_n, nd = post_damage_n, nf = post_fell_n, nm = post_mend_n;
+    memcpy(strikes, post_strikes, sizeof(strikes));
+    memcpy(damages, post_damages, sizeof(damages));
+    memcpy(fells, post_fells, sizeof(fells));
+    memcpy(mends, post_mends, sizeof(mends));
+    post_strike_n = post_damage_n = post_fell_n = post_mend_n = 0;
+    SDL_UnlockSpinlock(&post_lock);
+    mobj_t *hit[MAX_DAMAGES], *felled[MAX_FELLS];
+    for (int i = 0; i < nd; i++)
+    {
+        hit[i] = ThingNamed(damages[i][0]);
     }
     // all found before any is removed
-    mobj_t *felled[MAX_FELLS];
-    int nf = 0;
-    if (replayed)
+    for (int i = 0; i < nf; i++)
     {
-        int place;
-        while (nf < MAX_FELLS && latte_replay_get(LATTE_REC_FELL, &place, 1) == 1)
-        {
-            felled[nf++] = ThingAt(place);
-        }
-    }
-    else
-    {
-        int ids[MAX_FELLS];
-        SDL_LockSpinlock(&post_lock);
-        const int n_ids = post_fell_n;
-        memcpy(ids, post_fells, sizeof(ids));
-        post_fell_n = 0;
-        SDL_UnlockSpinlock(&post_lock);
-        for (int i = 0; i < n_ids; i++)
-        {
-            mobj_t *mo = ThingNamed(ids[i]);
-            if (mo && Tree(mo))
-            {
-                const int place = PlaceOf(mo);
-                latte_replay_put(LATTE_REC_FELL, &place, 1);
-                felled[nf++] = mo;
-            }
-        }
+        felled[i] = ThingNamed(fells[i]);
     }
     for (int i = 0; i < nf; i++)
     {
@@ -766,39 +664,14 @@ boolean latte_host_latch(player_t *player)
             P_RemoveMobj(felled[i]);
         }
     }
-    int mends[MAX_MENDS][2];
-    int nm = 0;
-    if (replayed)
-    {
-        while (nm < MAX_MENDS && latte_replay_get(LATTE_REC_MEND, mends[nm], 2) == 2)
-        {
-            nm++;
-        }
-    }
-    else
-    {
-        int posted[MAX_MENDS][3];
-        SDL_LockSpinlock(&post_lock);
-        const int n_posted = post_mend_n;
-        memcpy(posted, post_mends, sizeof(posted));
-        post_mend_n = 0;
-        SDL_UnlockSpinlock(&post_lock);
-        for (int i = 0; i < n_posted; i++)
-        {
-            if (posted[i][0] == latte_level_epoch)
-            {
-                mends[nm][0] = posted[i][1];
-                mends[nm][1] = posted[i][2];
-                latte_replay_put(LATTE_REC_MEND, mends[nm], 2);
-                nm++;
-            }
-        }
-    }
     if (player->playerstate == PST_LIVE)
     {
         for (int i = 0; i < nm; i++)
         {
-            Mend(player, mends[i][0], mends[i][1]);
+            if (mends[i][0] == latte_level_epoch)
+            {
+                Mend(player, mends[i][1], mends[i][2]);
+            }
         }
     }
     if (player->playerstate == PST_LIVE)
@@ -822,7 +695,7 @@ boolean latte_host_latch(player_t *player)
 
 void latte_host_ticcmd(ticcmd_t *cmd)
 {
-    if (!drive || netgame || demoplayback || (demorecording && !latte_replay_steve()))
+    if (!Live(&players[consoleplayer]))
     {
         return;
     }
@@ -837,7 +710,7 @@ void latte_host_ticcmd(ticcmd_t *cmd)
 
 int latte_host_weapon_key(void)
 {
-    if (!drive || netgame || demoplayback || (demorecording && !latte_replay_steve()))
+    if (!Live(&players[consoleplayer]))
     {
         return 0;
     }
@@ -848,32 +721,14 @@ int latte_host_weapon_key(void)
     return key;
 }
 
-static fixed_t ClampMove(long long d)
-{
-    return d > MAXMOVE ? MAXMOVE : d < -MAXMOVE ? -MAXMOVE : (fixed_t)d;
-}
-
 #define MC_RADIUS 629146 // 9.6 * FRACUNIT, rounded
 #define MC_HEIGHT (48 * FRACUNIT)
 #define BOX_STEP (24 * FRACUNIT)
 #define STEVE_STEP (8 * FRACUNIT)
 
-// P_XYMovement's step count for Steve, short enough to touch every walk-over line; 0: stock
-int latte_host_steps(const mobj_t *mo, fixed_t xmove, fixed_t ymove)
-{
-    if (mo->radius != MC_RADIUS || mo != players[consoleplayer].mo)
-    {
-        return 0;
-    }
-    const fixed_t most = MAX(abs(xmove), abs(ymove));
-    return most > STEVE_STEP ? (most + STEVE_STEP - 1) / STEVE_STEP : 0;
-}
-
-// the rest of the walk would go the unturned way, back over the line
-boolean latte_host_teleport_ends(const mobj_t *mo)
-{
-    return mo == latte_host_mo;
-}
+// farther along an axis: put there, not walked
+#define FAR_STEP (256 * FRACUNIT)
+#define CARRY_MOST (1024 * FRACUNIT)
 
 static fixed_t box_v[LATTE_BOX_MAX * LATTE_BOX_INTS];
 static int box_n, box_epoch = -1;
@@ -887,15 +742,8 @@ extern fixed_t latte_grid_cover(fixed_t x0, fixed_t y0, fixed_t z0, fixed_t x1, 
 extern boolean latte_grid_hit(const mobj_t *mo, fixed_t x, fixed_t y);
 extern void latte_grid_refresh(mobj_t *mo);
 
-static int box_version;
-
 int latte_set_block_boxes(int epoch, const int *boxes, int n)
 {
-    if (latte_replay_steve_playing())
-    {
-        return n;
-    }
-    box_version++;
     n = CLAMP(n, 0, LATTE_BOX_MAX);
     if (n > 0 || box_n > 0)
     {
@@ -912,35 +760,9 @@ void latte_host_boxes_reloaded(void)
     box_refresh = true;
 }
 
-int latte_host_box_version(void)
-{
-    return box_epoch == latte_level_epoch ? box_version : -1 - box_version;
-}
-
-int latte_host_box_list(int *out)
-{
-    if (box_epoch != latte_level_epoch)
-    {
-        return 0;
-    }
-    memcpy(out, box_v, sizeof(int) * LATTE_BOX_INTS * box_n);
-    return box_n;
-}
-
-void latte_host_box_replay(const int *boxes, int n)
-{
-    if (n > 0 || box_n > 0)
-    {
-        box_refresh = true;
-    }
-    memcpy(box_v, boxes, sizeof(int) * LATTE_BOX_INTS * n);
-    box_n = n;
-    box_epoch = latte_level_epoch;
-}
-
 static boolean BoxesStand(void)
 {
-    return box_n > 0 && box_epoch == latte_level_epoch && gamestate == GS_LEVEL && !Driving() && !netgame && !Barred();
+    return box_n > 0 && box_epoch == latte_level_epoch && gamestate == GS_LEVEL && !drive && !netgame && !latte_host_barred();
 }
 
 void latte_host_boxes_latch(void)
@@ -1039,69 +861,26 @@ boolean latte_box_blocks(mobj_t *thing, fixed_t x, fixed_t y)
 // fraction of the segment at the first block; INT_MAX: none
 fixed_t latte_box_cover(fixed_t x0, fixed_t y0, fixed_t z0, fixed_t x1, fixed_t y1, fixed_t z1)
 {
-    if (latte_rules() >= 1)
-    {
-        return latte_grid_cover(x0, y0, z0, x1, y1, z1);
-    }
-    if (box_epoch != latte_level_epoch || !Live(&players[consoleplayer]))
-    {
-        return INT_MAX;
-    }
-    const double p[3] = {x0, y0, z0}, d[3] = {(double)x1 - x0, (double)y1 - y0, (double)z1 - z0};
-    double first = 2;
-    for (int i = 0; i < box_n; i++)
-    {
-        const fixed_t *b = &box_v[i * LATTE_BOX_INTS];
-        const double mn[3] = {b[0], b[1], b[4]}, mx[3] = {b[2], b[3], b[5]};
-        double lo = 0, hi = 1;
-        for (int k = 0; k < 3 && lo < hi; k++)
-        {
-            if (d[k] == 0)
-            {
-                hi = p[k] <= mn[k] || p[k] >= mx[k] ? 0 : hi;
-                continue;
-            }
-            const double t1 = (mn[k] - p[k]) / d[k], t2 = (mx[k] - p[k]) / d[k];
-            lo = MAX(MIN(t1, t2), lo);
-            hi = MIN(MAX(t1, t2), hi);
-        }
-        first = lo < hi && lo < first ? lo : first;
-    }
-    return first > 1 ? INT_MAX : (fixed_t)(first * FRACUNIT);
+    return latte_grid_cover(x0, y0, z0, x1, y1, z1);
 }
 
 boolean latte_box_hit(const mobj_t *mo, fixed_t x, fixed_t y)
 {
-    if (latte_rules() >= 1)
-    {
-        return latte_grid_hit(mo, x, y);
-    }
-    for (int i = 0; box_epoch == latte_level_epoch && Live(&players[consoleplayer]) && i < box_n; i++)
-    {
-        const fixed_t *b = &box_v[i * LATTE_BOX_INTS];
-        if (b[4] < mo->z + mo->height && b[5] > mo->z && Overlap(b, x, y, mo->radius))
-        {
-            return true;
-        }
-    }
-    return false;
+    return latte_grid_hit(mo, x, y);
 }
 
 int latte_box_exposed(const mobj_t *spot, const mobj_t *thing, int damage)
 {
     extern void latte_grid_body(const mobj_t *mo, fixed_t *radius, fixed_t *height);
     fixed_t r = thing->radius, h = thing->height;
-    if (latte_rules() >= 1)
+    if (BoxesFor(thing))
     {
-        if (BoxesFor(thing))
-        {
-            r = BoxRadius(thing);
-            h = BoxHeight(thing);
-        }
-        else
-        {
-            latte_grid_body(thing, &r, &h);
-        }
+        r = BoxRadius(thing);
+        h = BoxHeight(thing);
+    }
+    else
+    {
+        latte_grid_body(thing, &r, &h);
     }
     const fixed_t z0 = spot->z + spot->height / 2;
     int open = 0;
@@ -1193,7 +972,7 @@ fixed_t latte_box_eye_cap(const mobj_t *mo)
 
 static void BoxRefresh(mobj_t *mobj)
 {
-    if (!box_refresh || mobj != players[consoleplayer].mo || netgame || Barred())
+    if (!box_refresh || mobj != players[consoleplayer].mo || netgame || latte_host_barred())
     {
         return;
     }
@@ -1233,59 +1012,157 @@ static void Body(mobj_t *mo)
     P_SetThingPosition(mo);
 }
 
+static fixed_t Owe(fixed_t owed, fixed_t more)
+{
+    const long long sum = (long long)owed + more;
+    return (fixed_t)(sum > CARRY_MOST ? CARRY_MOST : sum < -CARRY_MOST ? -CARRY_MOST : sum);
+}
+
+// no line crossed, nothing picked up
+static void Put(mobj_t *mo, fixed_t x, fixed_t y)
+{
+    P_UnsetThingPosition(mo);
+    mo->x = x;
+    mo->y = y;
+    P_SetThingPosition(mo);
+    latte_query_move(mo, x, y);
+    latte_query_heights(&mo->floorz, &mo->ceilingz);
+    mo->dropoffz = mo->floorz;
+    res_flags |= LATTE_HOST_PLACED;
+}
+
+static fixed_t Feet(const mobj_t *mo, const spot_t *s)
+{
+    if (ghost)
+    {
+        // never exactly on a floor: a sector's special is not a spectator's
+        return s->z == mo->subsector->sector->floorheight ? s->z + 1 : s->z;
+    }
+    if (s->flags & LATTE_SPOT_FLOOR)
+    {
+        return mo->floorz;
+    }
+    const long long top = (long long)mo->ceilingz - mo->height;
+    const long long z = s->z > top ? top : s->z;
+    return (fixed_t)(z < mo->floorz ? mo->floorz : z);
+}
+
+// false: a teleporter took the marine, so the body's later spots do not apply
+static boolean Follow(mobj_t *mo, const spot_t *s, boolean last)
+{
+    const long long dx = (long long)s->x - mo->x, dy = (long long)s->y - mo->y;
+    const long long most = MAX(llabs(dx), llabs(dy));
+    const int gen = teleport_gen;
+    if (most && (ghost || most > FAR_STEP))
+    {
+        Put(mo, s->x, s->y);
+    }
+    else if (most)
+    {
+        int parts = (int)((most + STEVE_STEP - 1) / STEVE_STEP);
+        long long px = 0, py = 0;
+        boolean ok = true, climbs = false;
+        fixed_t z0 = mo->z;
+        for (int k = 1; k <= parts && ok; k++)
+        {
+            const long long nx = dx * k / parts, ny = dy * k / parts;
+            const fixed_t tx = (fixed_t)(mo->x + nx - px), ty = (fixed_t)(mo->y + ny - py);
+            // stock's walk first, at the marine's own height: what it touches is stock's
+            ok = P_TryMove(mo, tx, ty, true);
+            if (!ok && teleport_gen == gen && !climbs)
+            {
+                // refused: from here at the body's height along its way, the marine's floor at the least
+                climbs = true;
+                mo->z = MAX(mo->floorz, (fixed_t)(z0 + ((long long)s->z - z0) * (k - 1) / parts));
+                ok = P_TryMove(mo, tx, ty, true);
+            }
+            px = nx;
+            py = ny;
+            if (teleport_gen != gen)
+            {
+                return false;
+            }
+            if (climbs)
+            {
+                mo->z = MAX(mo->floorz, (fixed_t)(z0 + ((long long)s->z - z0) * k / parts));
+            }
+        }
+        mo->z = z0; // the landing and the step up start from the height before the walk
+        if (!ok)
+        {
+            res_flags |= LATTE_HOST_REFUSED;
+            mo->z = s->z;
+            if (!P_TryMove(mo, s->x, s->y, true))
+            {
+                mo->z = z0;
+                Put(mo, s->x, s->y);
+            }
+            if (teleport_gen != gen)
+            {
+                return false;
+            }
+        }
+    }
+    const fixed_t feet = Feet(mo, s);
+    if (!last || ghost)
+    {
+        mo->z = feet;
+    }
+    else if (feet <= mo->floorz && mo->z > mo->floorz)
+    {
+        // P_ZMovement lands the marine at the body's speed
+        const fixed_t v = MIN(s->vz, -GRAVITY);
+        mo->z = mo->floorz - v;
+        mo->momz = v;
+    }
+    else
+    {
+        mo->momz = feet - mo->z; // P_ZMovement takes the marine there
+    }
+    return true;
+}
+
 void latte_host_begin(mobj_t *mobj)
 {
     Body(mobj);
     BoxRefresh(mobj);
     latte_grid_refresh(mobj);
+    if (ghost && mobj->player && mobj == players[consoleplayer].mo
+        && (!Live(mobj->player) || mobj->player->playerstate != PST_LIVE))
+    {
+        Ghost(mobj->player, false);
+    }
     if (!latched || mobj != latched->mo || latched_tic != gametic)
     {
         return;
     }
     latte_host_mo = mobj;
-    res[LATTE_HOST_PUSHX] = mobj->momx;
-    res[LATTE_HOST_PUSHY] = mobj->momy;
+    took_seq = -1;
+    if (carry_level != latte_level_epoch)
+    {
+        carry_level = latte_level_epoch;
+        carry_x = carry_y = carry_z = 0;
+    }
+    res[LATTE_HOST_PUSHX] = res[LATTE_HOST_PUSHY] = 0;
     res[LATTE_HOST_PUSHZ] = mobj->momz;
-    push_x = mobj->momx;
-    push_y = mobj->momy;
-    push_left_x = push_left_y = 0;
-    entry_momz = mobj->momz;
-    if (flight_mo != mobj)
+    boolean owed = mobj->momz != 0;
+    if (owed)
     {
-        flight_mo = NULL;
-    }
-    boolean stale = spot.fresh && mark_tic == gametic;
-    if (stale)
-    {
-        spot.fresh = 0;
-        res_flags |= LATTE_HOST_STALE;
-    }
-    boolean carry = spot.fresh;
-    if (carry)
-    {
-        spot.x += carry_x;
-        spot.y += carry_y;
-    }
-    if (spot.fresh)
-    {
-        const long long dx = (long long)spot.x - mobj->x, dy = (long long)spot.y - mobj->y;
-        mobj->momx = ClampMove(dx);
-        mobj->momy = ClampMove(dy);
-        if (mobj->momx != dx || mobj->momy != dy)
-        {
-            res_flags |= LATTE_HOST_CLAMPED;
-        }
-    }
-    else
-    {
-        mobj->momx = mobj->momy = 0;
+        carry_z = Owe(carry_z, mobj->momz); // a kick (the Archvile's blast) is the body's
     }
     mobj->momz = 0;
-}
-
-static boolean FogThisTic(void)
-{
-    return mark_tic == gametic && (mark_kinds & (1 << LATTE_TELE_FOG)) != 0;
+    for (int i = 0; i < spot_n; i++)
+    {
+        if (!Follow(mobj, &spots[i], i == spot_n - 1))
+        {
+            break;
+        }
+        took_seq = spots[i].seq;
+        if (i == spot_n - 1 && mobj->x == spots[i].x && mobj->y == spots[i].y)
+        {
+            res_flags |= LATTE_HOST_MOVED;
+        }
+    }
 }
 
 static void RingSync(void)
@@ -1359,12 +1236,7 @@ static void Record(mobj_t *mo, int kind, fixed_t pre_x, fixed_t pre_y, fixed_t p
     }
     RingSync();
     teleport_gen++;
-    if (mark_tic != gametic)
-    {
-        mark_tic = gametic;
-        mark_kinds = 0;
-    }
-    mark_kinds |= 1 << kind;
+    mark_tic = gametic;
     int *r = &tele_ring[(teleport_gen % LATTE_TELE_RING) * LATTE_TELE_INTS];
     r[LATTE_TELE_GEN] = teleport_gen;
     r[LATTE_TELE_KIND] = kind;
@@ -1384,19 +1256,10 @@ static void Record(mobj_t *mo, int kind, fixed_t pre_x, fixed_t pre_y, fixed_t p
     r[LATTE_TELE_Y] = mo->y;
     if (!t)
     {
+        carry_x = carry_y = carry_z = 0;
         return;
     }
     Turn(t, carry_x, carry_y, &carry_x, &carry_y);
-    if (mo == push_mo)
-    {
-        Map(t, push_ox, push_oy, &push_ox, &push_oy);
-    }
-    else if (mo == latte_host_mo)
-    {
-        const fixed_t x = push_x, y = push_y;
-        push_x = FixedMul(x, t->c) - FixedMul(y, t->s);
-        push_y = FixedMul(y, t->c) + FixedMul(x, t->s);
-    }
 }
 
 void latte_teleported(mobj_t *mo, fixed_t pre_x, fixed_t pre_y, fixed_t pre_z, angle_t da)
@@ -1465,43 +1328,21 @@ int latte_host_teleport_gen(void)
     return teleport_gen;
 }
 
-boolean latte_host_push(mobj_t *mobj)
-{
-    if (mobj != latte_host_mo || !(push_x | push_y) || FogThisTic())
-    {
-        return false;
-    }
-    push_mo = mobj;
-    latte_host_mo = NULL;
-    push_ox = mobj->x;
-    push_oy = mobj->y;
-    push_from_floor = mobj->z <= mobj->floorz;
-    mobj->momx = push_x;
-    mobj->momy = push_y;
-    return true;
-}
-
 int latte_host_take_carry(int *out)
 {
     out[0] = carry_x;
     out[1] = carry_y;
-    carry_x = carry_y = 0;
-    latte_replay_carry_taken();
-    return 2;
-}
-
-void latte_host_carry_reset(void)
-{
-    carry_x = carry_y = 0;
+    out[2] = carry_z;
+    carry_x = carry_y = carry_z = 0;
+    return 3;
 }
 
 // in Woof's keyframes (kf_memory.c), for rewinds
 typedef struct
 {
-    int teleport_seq, fog_seq, teleport_gen, ring_lo, tele_epoch, latched_epoch, land_seq;
-    fixed_t carry_x, carry_y;
-    const mobj_t *latched_body;
-    mobj_t *flight_mo;
+    int teleport_gen, ring_lo, tele_epoch, standing, ghost, ghost_cheats;
+    mobj_t *ghost_mo;
+    mobjflag_t ghost_flags;
     int tele_ring[LATTE_TELE_RING * LATTE_TELE_INTS];
     int guard[7], vitality, plating;
 } keep_t;
@@ -1513,8 +1354,16 @@ size_t latte_host_keep_size(void)
 
 void latte_host_keep(void *out)
 {
-    keep_t k = {teleport_seq, fog_seq, teleport_gen, ring_lo, tele_epoch, latched_epoch, land_seq, carry_x, carry_y,
-                latched_body, flight_mo};
+    keep_t k;
+    memset(&k, 0, sizeof(k));
+    k.teleport_gen = teleport_gen;
+    k.ring_lo = ring_lo;
+    k.tele_epoch = tele_epoch;
+    k.standing = standing;
+    k.ghost = ghost;
+    k.ghost_cheats = ghost_cheats;
+    k.ghost_mo = ghost_mo;
+    k.ghost_flags = ghost_flags;
     memcpy(k.tele_ring, tele_ring, sizeof(tele_ring));
     memcpy(k.guard, guard, sizeof(guard));
     k.vitality = vitality;
@@ -1526,27 +1375,19 @@ void latte_host_restore(const void *in)
 {
     keep_t k;
     memcpy(&k, in, sizeof(k));
-    teleport_seq = k.teleport_seq;
-    fog_seq = k.fog_seq;
     teleport_gen = k.teleport_gen;
     ring_lo = k.ring_lo;
     tele_epoch = k.tele_epoch;
-    latched_epoch = k.latched_epoch;
-    land_seq = k.land_seq;
-    carry_x = k.carry_x;
-    carry_y = k.carry_y;
-    latched_body = k.latched_body;
-    flight_mo = k.flight_mo;
+    standing = k.standing;
+    ghost = k.ghost;
+    ghost_cheats = k.ghost_cheats;
+    ghost_mo = k.ghost_mo;
+    ghost_flags = k.ghost_flags;
+    carry_x = carry_y = carry_z = 0;
     memcpy(tele_ring, k.tele_ring, sizeof(tele_ring));
     memcpy(guard, k.guard, sizeof(guard));
     vitality = k.vitality;
     plating = k.plating;
-}
-
-void latte_host_refused(mobj_t *mo)
-{
-    (void)mo;
-    res_flags |= LATTE_HOST_REFUSED;
 }
 
 // p_mobj.c P_XYMovement's stop and friction, on a block
@@ -1576,113 +1417,117 @@ static void BlockFriction(mobj_t *mo)
     }
 }
 
-void latte_host_z(mobj_t *mobj)
+// DOOM's momentum is the body's; on a block's top DOOM sees air, so it is slowed here
+boolean latte_host_owes(mobj_t *mo, fixed_t xmove, fixed_t ymove)
 {
-    boolean pushed_off = false;
-    if (mobj == push_mo)
+    if (mo != latte_host_mo)
     {
-        latte_host_mo = mobj;
-        push_mo = NULL;
-        if (spot.standing && mobj->z > mobj->floorz)
-        {
-            BlockFriction(mobj);
-        }
-        push_left_x = mobj->momx;
-        push_left_y = mobj->momy;
-        carry_x += mobj->x - push_ox;
-        carry_y += mobj->y - push_oy;
-        pushed_off = push_from_floor && mobj->z > mobj->floorz;
-        push_from_floor = false;
+        return false;
     }
-    boolean flight = mobj == latte_host_mo && (flight_mo == mobj || entry_momz != 0 || pushed_off);
-    if (flight)
+    res[LATTE_HOST_PUSHX] = xmove;
+    res[LATTE_HOST_PUSHY] = ymove;
+    boolean owed = true;
+    if (owed)
     {
-        flight_mo = mobj;
-        mobj->momz = entry_momz;
-        return;
+        carry_x = Owe(carry_x, xmove);
+        carry_y = Owe(carry_y, ymove);
     }
-    if (mobj != latte_host_mo)
+    if (standing && mo->z > mo->floorz)
     {
-        return;
+        BlockFriction(mo);
     }
-    if (spot.fresh)
-    {
-        const long long want = (long long)mobj->floorz + (spot.seq <= land_seq ? 0 : spot.above);
-        const long long top = (long long)mobj->ceilingz - mobj->height;
-        const long long z = want > top ? MAX(top, mobj->floorz) : want;
-        mobj->momz = (fixed_t)(z - mobj->z);
-    }
-    else
-    {
-        mobj->momz = 0;
-    }
+    return true;
 }
 
-void latte_host_end(mobj_t *mobj)
+// a solid thing the body already overlaps lets a step go that brings them no closer
+boolean latte_host_parts(const mobj_t *mover, const mobj_t *thing, fixed_t x, fixed_t y)
 {
-    if (mobj != latte_host_mo)
+    if (!SteveBody(mover))
     {
-        return;
+        return false;
     }
-    latte_host_mo = NULL;
-    mobj->momx = push_left_x;
-    mobj->momy = push_left_y;
-    push_left_x = push_left_y = 0;
-    if (flight_mo == mobj && (mobj->z > mobj->floorz || mobj->momz > 0))
+    const fixed_t reach = thing->radius + mover->radius;
+    const fixed_t ox = abs(thing->x - mover->x), oy = abs(thing->y - mover->y);
+    if (ox >= reach || oy >= reach)
     {
-        res_flags |= LATTE_HOST_FLYING;
+        return false;
     }
-    else
+    return MAX(abs(thing->x - x), abs(thing->y - y)) >= MAX(ox, oy);
+}
+
+// DOOM gives most decorations 16 units: unshootable and not hanging, one is as tall as its sprite
+static fixed_t Top(const mobj_t *thing)
+{
+    fixed_t tall = thing->height;
+    if (!(thing->flags & (MF_SHOOTABLE | MF_SPAWNCEILING)) && (unsigned)thing->sprite < (unsigned)num_sprites)
     {
-        if (flight_mo == mobj)
+        const spritedef_t *def = &sprites[thing->sprite];
+        const int frame = thing->frame & FF_FRAMEMASK;
+        const int lump = frame < def->numframes ? def->spriteframes[frame].lump[0] : -1;
+        if (lump >= 0 && lump < numspritelumps)
         {
-            land_seq = MAX(spot.seq, land_seq);
-            land_seq = MAX(PostSeq(spot.seq), land_seq);
-        }
-        flight_mo = NULL;
-        mobj->momz = 0;
-    }
-    if (latched && latched->mo == mobj)
-    {
-        latched->momx = latched->momy = 0;
-    }
-    const boolean fog = FogThisTic();
-    if (mark_tic == gametic)
-    {
-        res_flags |= LATTE_HOST_TELEPORTED;
-        const int seq = MAX(PostSeq(spot.seq), spot.seq);
-        teleport_seq = MAX(seq, teleport_seq);
-        if (fog)
-        {
-            fog_seq = MAX(seq, fog_seq);
+            tall = MAX(tall, spritetopoffset[lump]);
         }
     }
-    else if (spot.fresh && !(res_flags & LATTE_HOST_REFUSED) && mobj->x == spot.x && mobj->y == spot.y)
+    return thing->z + tall;
+}
+
+// the body and a solid thing hold each other only where their heights meet; a missile keeps DOOM's
+boolean latte_host_passes(const mobj_t *mover, const mobj_t *thing)
+{
+    if (!(thing->flags & MF_SOLID) || mover->flags & MF_MISSILE)
     {
-        res_flags |= LATTE_HOST_MOVED;
+        return false;
     }
-    if (fog || (res_flags & LATTE_HOST_REFUSED))
+    const mobj_t *body = SteveBody(mover) ? mover : SteveBody(thing) ? thing : NULL;
+    if (!body)
     {
-        carry_x = carry_y = 0;
+        return false;
     }
-    if (fog)
-    {
-        flight_mo = NULL;
-        mobj->momz = 0;
-        res_flags &= ~LATTE_HOST_FLYING;
-    }
-    res[LATTE_HOST_SEQ] = spot.fresh ? spot.seq : -1;
+    const mobj_t *other = body == mover ? thing : mover;
+    return (long long)other->z >= (long long)body->z + body->height || Top(other) <= body->z;
+}
+
+static void Tell(const mobj_t *mobj, int flags)
+{
+    res[LATTE_HOST_SEQ] = flags & LATTE_HOST_LATCHED ? took_seq : -1;
     res[LATTE_HOST_GAMETIC] = gametic;
-    res[LATTE_HOST_FLAGS] = res_flags;
+    res[LATTE_HOST_FLAGS] = flags;
     res[LATTE_HOST_X] = mobj->x;
     res[LATTE_HOST_Y] = mobj->y;
     res[LATTE_HOST_Z] = mobj->z;
     res[LATTE_HOST_FLOORZ] = mobj->floorz;
     res[LATTE_HOST_CEILINGZ] = mobj->ceilingz;
     res[LATTE_HOST_ANGLE] = (int)mobj->angle;
-    res[LATTE_HOST_TELEPORT_SEQ] = teleport_seq;
+    res[LATTE_HOST_LEVEL] = latte_level_epoch;
     res[LATTE_HOST_REACTION] = mobj->reactiontime;
     res[LATTE_HOST_TELEPORT_GEN] = teleport_gen;
+}
+
+void latte_host_end(mobj_t *mobj)
+{
+    if (mobj != latte_host_mo)
+    {
+        // DOOM's own tic (a teleporter's freeze, a death): nothing owed
+        if (latched_tic != gametic && mobj->player && mobj == players[consoleplayer].mo && Live(mobj->player))
+        {
+            carry_x = carry_y = carry_z = 0;
+            res[LATTE_HOST_PUSHX] = res[LATTE_HOST_PUSHY] = res[LATTE_HOST_PUSHZ] = 0;
+            Tell(mobj, 0);
+        }
+        return;
+    }
+    latte_host_mo = NULL;
+    mobj->momz = 0; // no gravity: the marine's height is the body's
+    if (latched && latched->mo == mobj)
+    {
+        latched->momx = latched->momy = 0;
+    }
+    if (mark_tic == gametic)
+    {
+        res_flags |= LATTE_HOST_TELEPORTED;
+    }
+    Tell(mobj, res_flags);
     latched = NULL;
 }
 
@@ -1695,53 +1540,33 @@ int latte_host_result(int *out, int cap)
 
 boolean latte_query;
 
-static boolean Walk(mobj_t *mo, fixed_t dx, fixed_t dy)
+// equal steps as Follow's; returns the steps that went
+static int Walk(mobj_t *mo, fixed_t dx, fixed_t dy, int *parts)
 {
-    fixed_t xmove = ClampMove(dx), ymove = ClampMove(dy);
-    if (!(xmove | ymove))
+    const fixed_t sx = mo->x, sy = mo->y;
+    const long long most = MAX(llabs((long long)dx), llabs((long long)dy));
+    const int n = (int)((most + STEVE_STEP - 1) / STEVE_STEP);
+    *parts = n;
+    for (int k = 1; k <= n; k++)
     {
-        return true;
-    }
-    do
-    {
-        fixed_t px, py;
-        const int parts = latte_host_steps(mo, xmove, ymove);
-        if (parts)
-        {
-            px = mo->x + xmove / parts;
-            py = mo->y + ymove / parts;
-            xmove -= xmove / parts;
-            ymove -= ymove / parts;
-        }
-        else if (xmove > MAXMOVE / 2 || ymove > MAXMOVE / 2 || ((xmove < -MAXMOVE / 2 || ymove < -MAXMOVE / 2) && demo_version >= DV_MBF))
-        {
-            px = mo->x + xmove / 2;
-            py = mo->y + ymove / 2;
-            xmove >>= 1;
-            ymove >>= 1;
-        }
-        else
-        {
-            px = mo->x + xmove;
-            py = mo->y + ymove;
-            xmove = ymove = 0;
-        }
+        const fixed_t px = (fixed_t)(sx + (long long)dx * k / n), py = (fixed_t)(sy + (long long)dy * k / n);
         boolean ok = latte_query_move(mo, px, py);
         if (!ok)
         {
-            return false;
+            return k - 1;
         }
         mo->x = px;
         mo->y = py;
-    } while (xmove | ymove);
-    return true;
+    }
+    return n;
 }
 
 static boolean WalkFrom(mobj_t *mo, fixed_t sx, fixed_t sy, fixed_t dx, fixed_t dy)
 {
+    int parts;
     mo->x = sx;
     mo->y = sy;
-    return Walk(mo, dx, dy);
+    return Walk(mo, dx, dy, &parts) == parts;
 }
 
 static int sec_n, sec_room;
@@ -1827,16 +1652,23 @@ int latte_host_clip(int x, int y, int z, int dx, int dy, int *out)
     mo->z = z;
     int flags = 0;
     const line_t *along = NULL;
-    boolean done = WalkFrom(mo, x, y, dx, dy);
+    int parts;
+    mo->x = x;
+    mo->y = y;
+    const int went = Walk(mo, dx, dy, &parts);
+    boolean done = went == parts;
     if (!done)
     {
         flags |= LATTE_CLIP_BLOCKED;
         const line_t *ld = blockline;
+        // the contact, in 256ths of the step that failed
+        const fixed_t bx = mo->x - x, by = mo->y - y;
+        const fixed_t ex = (fixed_t)((long long)dx * (went + 1) / parts) - bx, ey = (fixed_t)((long long)dy * (went + 1) / parts) - by;
         int lo = 0, hi = 256;
         while (hi - lo > 1)
         {
             const int mid = (lo + hi) / 2;
-            if (WalkFrom(mo, x, y, Part(dx, mid), Part(dy, mid)))
+            if (latte_query_move(mo, x + bx + Part(ex, mid), y + by + Part(ey, mid)))
             {
                 lo = mid;
             }
@@ -1848,7 +1680,7 @@ int latte_host_clip(int x, int y, int z, int dx, int dy, int *out)
         }
         // a 256th short, so a unit's rounding never refuses the slide
         lo = lo > 0 ? lo - 1 : 0;
-        const fixed_t cx = Part(dx, lo), cy = Part(dy, lo);
+        fixed_t cx = bx + Part(ex, lo), cy = by + Part(ey, lo);
         if (ld && (ld->dx | ld->dy))
         {
             const double lx = ld->dx, ly = ld->dy;

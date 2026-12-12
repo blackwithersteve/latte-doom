@@ -10,10 +10,11 @@ public final class SteveClip {
         int[] clip(int x, int y, int z, int dx, int dy);
     }
 
+    // carry: the ride and DOOM's push, before the move; step: map units a higher floor lifted the feet
     public record Result(double carryX, double carryY, double carryZ, double dx, double dy, double dz, double floor, int flags, int x,
-                         int y, int[] sectors, boolean onFloor, boolean flying, boolean puppet, double alongX, double alongZ) {
+                         int y, int[] sectors, boolean onFloor, double step, double alongX, double alongZ) {
         public SteveRide.Rec rec(int stamp) {
-            return new SteveRide.Rec(stamp, x, y, fixed(floor), sectors, onFloor, flying);
+            return new SteveRide.Rec(stamp, x, y, fixed(floor), sectors, onFloor);
         }
 
         public boolean carried() {
@@ -30,27 +31,18 @@ public final class SteveClip {
         return new double[] {alongX * k, alongZ * k};
     }
 
-    public static double flightZ(int[] answer, SteveRide.Rec last) {
-        if (answer == null) {
-            return Double.NaN;
-        }
-        final boolean flying = (answer[WoofNative.HOST_FLAGS] & WoofNative.HOST_FLYING) != 0;
-        return flying || last != null && last.flying() ? answer[WoofNative.HOST_Z] / 65536.0 : Double.NaN;
-    }
-
     public static Result clip(FreeCamera.Anchor a, double px, double py, double pz, double dx, double dy, double dz, Clipper clipper,
-                              SteveRide.Rec last, Snapshot snap, int pushX, int pushY, double flightZ) {
-        final boolean flying = !Double.isNaN(flightZ);
+                              SteveRide.Rec last, Snapshot snap, int pushX, int pushY) {
         final int x = fixed(a.mapX(px)), y = fixed(a.mapY(pz));
         double up = 0;
-        if (!flying && last != null && last.onFloor() && last.x() == x && last.y() == y) {
+        if (last != null && last.onFloor() && last.x() == x && last.y() == y) {
             final int[] here = clipper.clip(x, y, fixed(a.mapZ(py)), 0, 0);
             if (here == null) {
                 return null;
             }
             up = (here[WoofNative.CLIP_FLOORZ] - last.floor()) / 65536.0;
         }
-        final double start = flying ? flightZ : a.mapZ(py) + up;
+        final double start = a.mapZ(py) + up;
         int sx = x, sy = y;
         if (pushX != 0 || pushY != 0) {
             final int[] p = clipper.clip(x, y, fixed(start), pushX, pushY);
@@ -82,54 +74,11 @@ public final class SteveClip {
             stopped = true;
         }
         final double cx = sx == x ? px : a.worldX(sx / 65536.0), cz = sy == y ? pz : a.worldZ(sy / 65536.0);
-        if (flying) {
-            // dy unchanged: Entity.move reads any other dy as a landing or a ceiling
-            final double cy = a.worldY(flightZ) - dy;
-            return new Result(cx - px, cy - py, cz - pz, a.worldX(c[WoofNative.CLIP_X] / 65536.0) - cx, dy,
-                a.worldZ(c[WoofNative.CLIP_Y] / 65536.0) - cz, floor, c[WoofNative.CLIP_FLAGS], c[WoofNative.CLIP_X], c[WoofNative.CLIP_Y],
-                sectors(c, snap), flightZ <= floor, flightZ > floor, false, ax, az);
-        }
         final double cy = up == 0 ? py : a.worldY(start);
+        // dy as given: Entity.move reads any other dy as a landing or a ceiling
         return new Result(cx - px, cy - py, cz - pz, a.worldX(c[WoofNative.CLIP_X] / 65536.0) - cx, stopped ? a.worldY(feet) - cy : dy,
             a.worldZ(c[WoofNative.CLIP_Y] / 65536.0) - cz, floor, c[WoofNative.CLIP_FLAGS], c[WoofNative.CLIP_X], c[WoofNative.CLIP_Y],
-            sectors(c, snap), feet <= floor, false, false, ax, az);
-    }
-
-    public static boolean drives(int[] answer, Snapshot snap) {
-        return answer == null || snap == null
-            || answer[WoofNative.HOST_REACTION] == 0 && answer[WoofNative.HOST_GAMETIC] + 1 >= snap.gametic;
-    }
-
-    public static Result move(FreeCamera.Anchor a, double px, double py, double pz, double dx, double dy, double dz, Clipper clipper,
-                              Snapshot snap, int[] push, int[] answer, SteveRide.Rec last, boolean wasPuppet, int[] marine) {
-        if (!drives(answer, snap)) {
-            final int m = snap.playerMobj(snap.displayPlayer);
-            if (marine != null) {
-                return puppet(a, px, py, pz, dy, clipper, marine[0], marine[1], marine[2], snap, true);
-            }
-            if (m >= 0 && m < snap.numMobjs) {
-                return puppet(a, px, py, pz, dy, clipper, snap.mobjX(m), snap.mobjY(m), snap.mobjZ(m), snap, true);
-            }
-        }
-        if (wasPuppet && answer != null) {
-            return puppet(a, px, py, pz, dy, clipper, answer[WoofNative.HOST_X], answer[WoofNative.HOST_Y], answer[WoofNative.HOST_Z], snap,
-                false);
-        }
-        return clip(a, px, py, pz, dx, dy, dz, clipper, last, snap, push[0], push[1], flightZ(answer, last));
-    }
-
-    public static Result puppet(FreeCamera.Anchor a, double px, double py, double pz, double dy, Clipper clipper, int x, int y, int z,
-                                Snapshot snap, boolean still) {
-        final int[] c = clipper.clip(x, y, z, 0, 0);
-        if (c == null) {
-            return null;
-        }
-        final double floor = c[WoofNative.CLIP_FLOORZ] / 65536.0, mz = z / 65536.0;
-        final double tx = a.worldX(x / 65536.0), ty = a.worldY(mz), tz = a.worldZ(y / 65536.0);
-        final boolean standing = mz <= floor;
-        final double cy = standing ? ty : ty - dy;
-        final double dyOut = standing ? 0 : dy;
-        return new Result(tx - px, cy - py, tz - pz, 0, dyOut, 0, floor, 0, x, y, sectors(c, snap), standing, !standing, still, 0, 0);
+            sectors(c, snap), feet <= floor, feet <= floor && floor > start ? floor - start : 0, ax, az);
     }
 
     static int[] sectors(int[] c, Snapshot snap) {
@@ -146,6 +95,54 @@ public final class SteveClip {
             best = Math.max(best, snap.sectorFloor(i));
         }
         return best == c[WoofNative.CLIP_FLOORZ] ? s : null;
+    }
+
+    public static final double TICS = 35.0 / 20.0; // engine tics a client tick
+    public static final double UP = FreeCamera.UNITS_PER_BLOCK / FreeCamera.STRETCH; // map units a block of height
+    private static final double KICK_MOST = 32;
+
+    // DOOM's own tic: a teleporter's freeze or a death
+    public static boolean dooms(int[] answer, int epoch) {
+        return answer != null && answer.length > WoofNative.HOST_TELEPORT_GEN && answer[WoofNative.HOST_LEVEL] == epoch
+            && ((answer[WoofNative.HOST_FLAGS] & WoofNative.HOST_LATCHED) == 0 || answer[WoofNative.HOST_REACTION] != 0);
+    }
+
+    // aside: Minecraft's blocks changed the move, so the floor under Steve is not the clip's
+    public static int spot(boolean ghost, boolean slowed, boolean onGround, boolean aside, double feet, double floor) {
+        if (ghost) {
+            return WoofNative.SPOT_GHOST;
+        }
+        final boolean onFloor = onGround && !aside && !Double.isNaN(floor) && fixed(feet) <= fixed(floor);
+        return (slowed ? WoofNative.SPOT_STANDING : 0) | (onFloor ? WoofNative.SPOT_FLOOR : 0);
+    }
+
+    // blocks a tick to map units an engine tic
+    public static int fallen(double dy) {
+        return fixed(Math.min(0, dy) * UP / TICS);
+    }
+
+    // the one Minecraft push that rises as high as DOOM's momz would
+    public static double kicked(double kick) {
+        final double momz = Math.max(-KICK_MOST, Math.min(KICK_MOST, kick));
+        if (momz <= 0) {
+            return momz * TICS / UP;
+        }
+        final double apex = momz * (momz + 1) / 2 / UP;
+        double lo = 0, hi = 8;
+        for (int i = 0; i < 32; i++) {
+            final double mid = (lo + hi) / 2;
+            double y = 0;
+            // LivingEntity.travel: the move, then gravity and the air
+            for (double v = mid; v > 0; v = (v - 0.08) * 0.98) {
+                y += v;
+            }
+            if (y < apex) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        return hi;
     }
 
     public static boolean holds(FreeCamera.Anchor a, double px, double feetY, double pz, double dx, double dz, double minHeight,

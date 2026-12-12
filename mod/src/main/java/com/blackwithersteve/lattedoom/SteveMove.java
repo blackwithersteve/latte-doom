@@ -20,22 +20,26 @@ import net.minecraft.world.phys.Vec3;
 import java.util.UUID;
 
 public final class SteveMove {
+    // an engine tic longer than this skips the body's move for a tick
+    private static final long BUSY_NANOS = 8_000_000L;
+    private static final double SERVER_SNAP_BLOCKS = 8;
+
     private static volatile FreeCamera.Anchor pinned;
     private static int seq;
-    private static int handledTic = -1;
     private static double lastFloor = Double.NaN;
     private static final SteveRide RIDE = new SteveRide();
     private static volatile WoofEngine.Pin framePin;
-    private static boolean puppetBefore;
     private static Entity rideWho;
     private static int rideTick;
     private static double rideOld, rideNew;
-    private static WoofEngine appliedEngine;
+    private static WoofEngine appliedEngine, held;
     private static int appliedGen, skipBefore;
-    private static final double SERVER_SNAP_BLOCKS = 8;
-    private static Entity slideFor;
+    private static Entity slideFor, clipped;
     private static double slideX, slideZ;
     private static Vec3 slideDoom, slideOut;
+    private static boolean stood, aside;
+    private static Vec3 kept = Vec3.ZERO;
+    private static double fell, kick;
 
     static void pin(FreeCamera.Anchor anchor, Snapshot snap) {
         pinned = anchor;
@@ -56,30 +60,36 @@ public final class SteveMove {
             return delta;
         }
         slideFor = null;
+        clipped = null;
         final WoofEngine eng = Woof.engine();
         if (eng == null || !eng.running()) {
             return delta;
         }
-        final SteveRide.Rec last = Steve.on() ? RIDE.last() : null;
+        final boolean steve = Steve.on();
+        final SteveRide.Rec last = steve ? RIDE.last() : null;
         final double px = p.getX(), py = p.getY(), pz = p.getZ();
-        final boolean wasPuppet = puppetBefore;
         final int applied = appliedGen, from = skipBefore;
         final boolean ours = eng == appliedEngine;
-        final SteveClip.Result r = eng.clipping((clipper, snap, push, answer) -> {
-            if (!Steve.on()) {
-                return SteveClip.clip(a, px, py, pz, delta.x, delta.y, delta.z, clipper, null, snap, 0, 0, Double.NaN);
+        final int[] kicked = new int[1];
+        final SteveClip.Result r = eng.clipping((clipper, snap, push) -> {
+            if (!steve) {
+                return SteveClip.clip(a, px, py, pz, delta.x, delta.y, delta.z, clipper, null, snap, 0, 0);
             }
             final SeamShift.Plan pending = ours ? SeamShift.plan(eng.takeTeleports(applied), applied, from, Integer.MAX_VALUE) : null;
-            return SteveClip.move(a, px, py, pz, delta.x, delta.y, delta.z, clipper, snap, SeamShift.carryBack(push, pending),
-                SeamShift.answerBack(answer, pending), last, wasPuppet, SeamShift.marineBack(snap, pending));
+            final int[] carry = SeamShift.carryBack(push, pending);
+            kicked[0] = carry[2];
+            return SteveClip.clip(a, px, py, pz, delta.x, delta.y, delta.z, clipper, last, snap, carry[0], carry[1]);
         });
         if (r == null) {
             return delta;
         }
         lastFloor = r.floor();
-        if (Steve.on()) {
+        clipped = p;
+        if (steve) {
             RIDE.add(r.rec(p.tickCount));
-            puppetBefore = r.puppet();
+            RIDE.step(r.step());
+            kick += kicked[0] / 65536.0;
+            fell = Math.min(fell, delta.y);
         }
         if (r.carried()) {
             p.setPos(px + r.carryX(), py + r.carryY(), pz + r.carryZ());
@@ -93,6 +103,10 @@ public final class SteveMove {
     }
 
     public static Vec3 collided(Entity e, Vec3 doom, Vec3 out) {
+        if (e == clipped) {
+            clipped = null;
+            aside = !Mth.equal(doom.x, out.x) || !Mth.equal(doom.z, out.z);
+        }
         if (e == slideFor) {
             slideDoom = doom;
             slideOut = out;
@@ -117,12 +131,55 @@ public final class SteveMove {
             return false;
         }
         final WoofEngine eng = Woof.engine();
-        // not clipping(): that consumes the push meant for the next move
+        // not clipping(): that takes the push meant for the move
         return eng != null && eng.running() && SteveClip.holds(a, p.getX(), p.getY(), p.getZ(), dx, dz, minHeight, eng::clip);
     }
 
     private static LocalPlayer pinnedPlayer(FreeCamera.Anchor a, Entity e) {
         return a != null && e instanceof LocalPlayer p && p == Minecraft.getInstance().player && LevelWorld.is(Minecraft.getInstance().level) ? p : null;
+    }
+
+    public static final int FREE = 0, STANDS = 1, HELD = 2;
+
+    // HELD: the engine stays locked until traveled()
+    public static int travels(Entity e) {
+        if (!(e instanceof LocalPlayer) || !Steve.on()) {
+            return FREE;
+        }
+        final WoofEngine eng = Woof.engine();
+        if (pinnedPlayer(pinned, e) == null || eng == null || !eng.running()) {
+            return FREE;
+        }
+        if (!eng.hold(BUSY_NANOS)) {
+            stood = true;
+            return STANDS;
+        }
+        final Snapshot s = eng.snapshot();
+        if (s == null || s.gamestate != Snapshot.GS_LEVEL || s.epoch != Steve.anchorEpoch() || s.menuActive || s.demoPlayback
+            || SteveClip.dooms(eng.hostResult(), Steve.anchorEpoch())) {
+            eng.release();
+            stood = true;
+            return STANDS;
+        }
+        held = eng;
+        return HELD;
+    }
+
+    public static void traveled() {
+        final WoofEngine eng = held;
+        held = null;
+        if (eng != null) {
+            eng.release();
+        }
+    }
+
+    static void settle(LocalPlayer p) {
+        if (stood) {
+            stood = false;
+            p.setDeltaMovement(kept);
+        } else {
+            kept = p.getDeltaMovement();
+        }
     }
 
     public static double cameraFoot(Entity e, double pt, double from, double to) {
@@ -150,7 +207,7 @@ public final class SteveMove {
         rideTick = e.tickCount;
         rideOld = ends[0];
         rideNew = ends[1];
-        final double foot = Mth.lerp(pt, from + ends[0], to + ends[1]);
+        final double foot = Mth.lerp(pt, from + ends[0], to + ends[1]) - RIDE.dip(pt);
         final double cap = RIDE.eyeCap(e.tickCount, pin.snap(), pin.frac());
         final FreeCamera.Anchor a = pinned;
         return Double.isNaN(cap) || a == null ? foot : Math.min(foot, a.worldY(cap) - e.getEyeHeight());
@@ -214,28 +271,42 @@ public final class SteveMove {
             }
             return;
         }
-        if (applyTeleports(p, a, eng, snap) || far(p, bx, by, bz)) {
+        final boolean shifted = applyTeleports(p, a, eng, snap);
+        final int[] r = eng.hostResult();
+        final boolean dooms = SteveClip.dooms(r, Steve.anchorEpoch()) && r[WoofNative.HOST_TELEPORT_GEN] == appliedGen;
+        if (dooms) {
+            place(p, a, r[WoofNative.HOST_X] / 65536.0, r[WoofNative.HOST_Y] / 65536.0, r[WoofNative.HOST_Z] / 65536.0, false);
+        } else if (kick != 0) {
+            final Vec3 v = p.getDeltaMovement();
+            final double up = SteveClip.kicked(kick);
+            p.setDeltaMovement(v.x, up > 0 ? Math.max(v.y, up) : Math.min(v.y, up), v.z);
+        }
+        kick = 0;
+        if (shifted || far(p, bx, by, bz)) {
             serverSnap(mc, p);
         }
-        final int[] r = eng.hostResult();
-        if (r != null && r[WoofNative.HOST_GAMETIC] > handledTic) {
-            final int gen = r.length > WoofNative.HOST_TELEPORT_GEN ? r[WoofNative.HOST_TELEPORT_GEN] : appliedGen;
-            if (gen <= appliedGen) {
-                handledTic = r[WoofNative.HOST_GAMETIC];
-                if ((r[WoofNative.HOST_FLAGS] & WoofNative.HOST_REFUSED) != 0 && gen == appliedGen) {
-                    place(p, a, r[WoofNative.HOST_X] / 65536.0, r[WoofNative.HOST_Y] / 65536.0, r[WoofNative.HOST_Z] / 65536.0, false);
-                }
-            }
+        settle(p);
+        RIDE.ease();
+        final int buttons = BUTTONS.level(keys.fire(), keys.use());
+        eng.nativeApi().postHostShield(p.isBlocking());
+        if (dooms) {
+            eng.nativeApi().postHostButtons(buttons);
+            return;
         }
         final double feet = a.mapZ(p.getY());
-        final double floor = Double.isNaN(lastFloor) && marine >= 0 ? snap.mobjFloorZ(marine) / 65536.0 : lastFloor;
-        final int angle = FreeCamera.angle(p.getYRot());
-        final int pitch = FreeCamera.pitch(p.getXRot());
-        final int buttons = BUTTONS.level(keys.fire(), keys.use());
-        eng.nativeApi().postHostStanding(p.onGround());
-        eng.nativeApi().postHostShield(p.isBlocking());
-        eng.nativeApi().postHostSpot(++seq, SteveClip.fixed(a.mapX(p.getX())), SteveClip.fixed(a.mapY(p.getZ())),
-            SteveClip.fixed(Math.max(0, feet - floor)), angle, pitch, buttons, appliedGen);
+        if (p.isSpectator()) {
+            RIDE.clear();
+        }
+        eng.nativeApi().postHostSpot(++seq, SteveClip.fixed(a.mapX(p.getX())), SteveClip.fixed(a.mapY(p.getZ())), SteveClip.fixed(feet),
+            SteveClip.fallen(fell), FreeCamera.angle(p.getYRot()), FreeCamera.pitch(p.getXRot()), buttons, appliedGen,
+            Steve.anchorEpoch(), SteveClip.spot(p.isSpectator(), slowed(p), p.onGround(), aside, feet, lastFloor));
+        fell = 0;
+        aside = false;
+    }
+
+    // DOOM's friction acts on a floor only: any way Minecraft holds Steve up counts as one
+    private static boolean slowed(LocalPlayer p) {
+        return p.onGround() || p.getAbilities().flying || p.isFallFlying() || p.isInWater() || p.onClimbable() || p.isPassenger();
     }
 
     private static SeamShift.Plan pending(WoofEngine eng, int beforeTic) {
@@ -373,8 +444,10 @@ public final class SteveMove {
     private static void place(LocalPlayer p, FreeCamera.Anchor a, double mapX, double mapY, double mapZ, boolean snap) {
         p.setPos(a.worldX(mapX), a.worldY(mapZ), a.worldZ(mapY));
         p.setDeltaMovement(Vec3.ZERO);
+        kept = Vec3.ZERO;
         p.resetFallDistance();
         RIDE.clear();
+        lastFloor = Double.NaN;
         if (snap) {
             p.setOldPosAndRot();
         }
@@ -384,14 +457,16 @@ public final class SteveMove {
         Steve.on(false);
         BUTTONS.clear();
         pinned = null;
-        handledTic = -1;
         lastFloor = Double.NaN;
         RIDE.clear();
         framePin = null;
         rideWho = null;
-        puppetBefore = false;
         appliedEngine = null;
-        slideFor = null;
+        slideFor = clipped = null;
+        stood = aside = false;
+        held = null;
+        kept = Vec3.ZERO;
+        fell = kick = 0;
     }
 
     record LocalPlayerKeys(boolean fire, boolean use) {

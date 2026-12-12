@@ -4,7 +4,7 @@ import com.blackwithersteve.lattedoom.engine.LevelData;
 
 import java.util.Arrays;
 
-/** Map units; any thread. */
+// map units; any thread
 public final class LevelSolid {
     public static final int WALL = 0, FLOOR = 1, CEILING = 2;
     private static final double MARGIN = 0.5;
@@ -65,7 +65,7 @@ public final class LevelSolid {
         return FreeCamera.sectorAt(level, x, y, true);
     }
 
-    /** (dx, dy, dz) is a unit vector. */
+    // (dx, dy, dz) is a unit vector
     public Hit ray(Heights h, double x, double y, double z, double dx, double dy, double dz, double length) {
         int s = sectorAt(x, y), last = -1;
         double t0 = 0;

@@ -46,7 +46,7 @@ public final class WoofScreen extends Screen implements DoomScreen {
     private int frameW0, frameH0;
     private final LayerPass layerPass = new LayerPass();
     private final WipePass wipePass = new WipePass();
-    private final SmoothPass smoothLevel = new SmoothPass(), smoothLayer = new SmoothPass();
+    private final SmoothPass smoothLevel = new SmoothPass(), smoothLayer = new SmoothPass(), smoothFrame = new SmoothPass();
     private int uploadedSerial = -1;
     private double lastMouseX = Double.NaN, lastMouseY = Double.NaN;
     private final Set<Integer> heldKeys = new HashSet<>();
@@ -128,6 +128,7 @@ public final class WoofScreen extends Screen implements DoomScreen {
         wipePass.close();
         smoothLevel.close();
         smoothLayer.close();
+        smoothFrame.close();
     }
 
     private void releaseHeld() {
@@ -160,7 +161,7 @@ public final class WoofScreen extends Screen implements DoomScreen {
 
     @Override
     public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-        if (ReplayView.world()) {
+        if (ReplayView.frame()) {
             return;
         }
         final MarineLens.Rect r = MarineView.frameRect();
@@ -229,7 +230,7 @@ public final class WoofScreen extends Screen implements DoomScreen {
                 frameChanged = false;
             }
         }
-        final boolean world = ours && ReplayView.world();
+        final boolean world = ours && ReplayView.frame();
         engine.setBareBase(world ? SteveHud.BARE : 0);
         final boolean marine = ours && !world && !melting && !mixing && snap != null && snap.gamestate == Snapshot.GS_LEVEL
             && snap.videoWidth == f.width() && snap.videoHeight == f.height() && MarineView.fits(x, y, destW, destH);
@@ -252,7 +253,7 @@ public final class WoofScreen extends Screen implements DoomScreen {
         } else if (!world) {
             engine.levelShown(0, 0);
         }
-        final byte[] plainPalette = world && ReplayView.plain() ? engine.basePalette() : null;
+        final byte[] plainPalette = world ? engine.basePalette() : null;
         final WoofEngine.Frame shown = plainPalette == null ? f : new WoofEngine.Frame(f.width(), f.height(), f.pixels(), plainPalette,
             f.serial(), f.fuzz(), f.hud(), f.wipe(), f.shades(), f.shadesBaked(), f.viewCleared());
         final GpuTextureView layer = melting || mixed != null ? null
@@ -292,7 +293,8 @@ public final class WoofScreen extends Screen implements DoomScreen {
             blit(g, smooth(smoothLayer, layer, shownW, shownH), x, y, destW, destH);
         }
         if (texture) {
-            final GpuTextureView cpu = this.texture.getTextureView(), smoothed = smooth(smoothLayer, cpu, shownW, shownH);
+            // its own pass: the layer's blit reads its target after this one renders
+            final GpuTextureView cpu = this.texture.getTextureView(), smoothed = smooth(smoothFrame, cpu, shownW, shownH);
             if (smoothed != cpu) {
                 blit(g, smoothed, x, y, destW, destH);
             } else {

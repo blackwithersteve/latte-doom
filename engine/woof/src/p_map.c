@@ -573,6 +573,15 @@ static boolean PIT_CheckThing(mobj_t *thing) // killough 3/26/98: make static
       return true;
     }
 
+#ifdef LATTE_LIB
+  {
+    // LATTE: Steve's body and a solid thing hold each other only where their heights meet
+    extern boolean latte_host_passes(const mobj_t *mover, const mobj_t *thing);
+    if (latte_host_passes(tmthing, thing))
+      return true;
+  }
+#endif
+
   // check for skulls slamming into things
 
   if (tmthing->flags & MF_SKULLFLY)
@@ -690,6 +699,15 @@ static boolean PIT_CheckThing(mobj_t *thing) // killough 3/26/98: make static
     tmceilingz = thing->z; // pretend ceiling height is at body's base
     return true;
   }
+
+#ifdef LATTE_LIB
+  {
+    // LATTE: Steve's body is not held by a thing it already stands in: a step that takes them no closer goes
+    extern boolean latte_host_parts(const mobj_t *mover, const mobj_t *thing, fixed_t x, fixed_t y);
+    if (latte_host_parts(tmthing, thing, tmx, tmy))
+      return true;
+  }
+#endif
 
   // killough 3/16/98: Allow non-solid moving objects to move through solid
   // ones, by allowing the moving thing (tmthing) to move if it's non-solid,

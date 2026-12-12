@@ -11,7 +11,9 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
@@ -74,6 +76,7 @@ public final class WoofEngine {
     private final AtomicReference<int[]> runState = new AtomicReference<>(new int[WoofNative.RUN_INTS]);
     private Path iwad;
     private final ConcurrentLinkedQueue<int[]> hostEvents = new ConcurrentLinkedQueue<>();
+    private final ConcurrentHashMap<Integer, int[]> things = new ConcurrentHashMap<>();
     private boolean exportedThisTic;
     private long lastWipeNanos;
     private volatile boolean markOldView;
@@ -193,7 +196,7 @@ public final class WoofEngine {
             end(rc);
             return rc;
         }
-        if (hostDriveApplied || n.get(WoofNative.REPLAY_STEVE) != 0) {
+        if (hostDriveApplied) {
             hostResult.set(n.hostResult());
             final int[] ev = n.hostEvents();
             if (ev.length > 0) {
@@ -323,9 +326,7 @@ public final class WoofEngine {
 
     public void setHostDrive(boolean on) {
         hostDriveWanted = on;
-        if (!on) {
-            hostResult.set(null);
-        }
+        hostResult.set(null); // an earlier drive's answer is not this one's
     }
 
     public int[] hostResult() {
@@ -436,14 +437,28 @@ public final class WoofEngine {
 
     @FunctionalInterface
     public interface ClipWork<T> {
-        T apply(SteveClip.Clipper clipper, Snapshot snap, int[] push, int[] answer);
+        T apply(SteveClip.Clipper clipper, Snapshot snap, int[] push);
     }
 
     public <T> T clipping(ClipWork<T> f) {
         return locked(() -> {
-            final int[] push = running ? n.hostTakeCarry() : new int[2];
-            return f.apply((x, y, z, dx, dy) -> running ? n.hostClip(x, y, z, dx, dy) : null, snapshot(), push, hostResult.get());
+            final int[] push = running ? n.hostTakeCarry() : new int[3];
+            return f.apply((x, y, z, dx, dy) -> running ? n.hostClip(x, y, z, dx, dy) : null, snapshot(), push);
         });
+    }
+
+    // false: an engine tic is taking longer than that
+    public boolean hold(long nanos) {
+        try {
+            return lock.tryLock(nanos, TimeUnit.NANOSECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    public void release() {
+        lock.unlock();
     }
 
     public void setBareBase(int bits) {
@@ -726,6 +741,26 @@ public final class WoofEngine {
 
     public void chatSound() {
         lockedIfRunning(n::chatSound);
+    }
+
+    public byte[] wadLump(String name) {
+        return locked(() -> {
+            final int num = running ? n.lumpNum(name) : -1;
+            return num < 0 ? null : n.lump(num);
+        });
+    }
+
+    // editor number, spawn health, the sprite's four letters; null: no such type
+    public int[] thingInfo(int type) {
+        final int[] kept = things.get(type);
+        if (kept != null) {
+            return kept;
+        }
+        final int[] got = locked(() -> running ? n.thingInfo(type) : null);
+        if (got != null) {
+            things.put(type, got);
+        }
+        return got;
     }
 
     public void setOwnView(boolean ours, int sentinelIndex) {

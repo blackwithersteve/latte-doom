@@ -15,7 +15,7 @@ public final class BlockHold {
         return held;
     }
 
-    /** boxes: minX, minY, minZ, maxX, maxY, maxZ in the world; (x, y, z) the feet. */
+    // boxes: minX, minY, minZ, maxX, maxY, maxZ in the world; (x, y, z) the feet
     public boolean[] stand(double[][] boxes, double x, double y, double z, double half, boolean marine) {
         final boolean[] keep = new boolean[boxes.length];
         boolean in = false;

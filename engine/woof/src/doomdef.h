@@ -1,3 +1,4 @@
+// Modified for Latte Doom in 2026; the changes are marked LATTE.
 //
 //  Copyright (C) 1999 by
 //  id Software, Chi Hoang, Lee Killough, Jim Flynn, Rand Phares, Ty Halderman
@@ -241,6 +242,9 @@ typedef enum {
   ss_padadv,
   ss_gyro,
   ss_cskill,
+#ifdef LATTE_LIB
+  ss_steve,     // LATTE: Steve's config
+#endif
   ss_max
 } ss_types;
 

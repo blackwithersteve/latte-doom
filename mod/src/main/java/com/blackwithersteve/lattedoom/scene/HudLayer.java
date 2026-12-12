@@ -35,17 +35,11 @@ public final class HudLayer {
         return n;
     }
 
-    public static void convertHoles(byte[] fb, byte[] pal, int w, int h, Snapshot s, int sentinelIndex, boolean viewCleared, boolean anywhere,
-                                    int[] out) {
+    public static void convertHoles(byte[] fb, byte[] pal, int w, int h, int sentinelIndex, boolean viewCleared, int[] out) {
         final int[] abgr = abgr(pal);
         final byte sentinel = (byte) sentinelIndex;
-        final int vx0 = Math.max(0, s.viewWindowX), vy0 = Math.max(0, s.viewWindowY);
-        final int vx1 = Math.min(w, s.viewWindowX + s.viewWidth), vy1 = Math.min(h, s.viewWindowY + s.viewHeight);
-        for (int y = 0, at = 0; y < h; y++) {
-            final boolean viewRow = y >= vy0 && y < vy1;
-            for (int x = 0; x < w; x++, at++) {
-                out[at] = viewCleared && fb[at] == sentinel && (anywhere || viewRow && x >= vx0 && x < vx1) ? 0 : abgr[fb[at] & 0xFF];
-            }
+        for (int at = 0; at < w * h; at++) {
+            out[at] = viewCleared && fb[at] == sentinel ? 0 : abgr[fb[at] & 0xFF];
         }
     }
 
