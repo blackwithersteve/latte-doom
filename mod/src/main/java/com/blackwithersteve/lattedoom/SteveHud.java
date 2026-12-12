@@ -34,7 +34,7 @@ public final class SteveHud {
     private static boolean aspectCorrect;
     private static GpuTexture shot;
     private static GpuTextureView shotView;
-    private static boolean frozen;
+    private static boolean frozen, skipWipe;
     private static final WipePass WIPE = new WipePass();
 
     public static boolean active() {
@@ -70,6 +70,11 @@ public final class SteveHud {
         e.setDisplayHz(screen() || f != null && f.wipe() != null ? 120 : 0);
     }
 
+    // Woof's wipe in progress is left out: the switch's own wipe covers a start as Steve
+    static void skipWipe() {
+        skipWipe = true;
+    }
+
     static void drawLayer(GuiGraphicsExtractor g) {
         final boolean menuUp = Minecraft.getInstance().gui.screen() instanceof SteveMenuScreen;
         final boolean whole = screen();
@@ -78,6 +83,12 @@ public final class SteveHud {
         final Snapshot s = e == null ? null : e.snapshot();
         if (f == null || s == null) {
             return;
+        }
+        if (skipWipe) {
+            if (f.wipe() != null && !whole) {
+                return;
+            }
+            skipWipe = false;
         }
         final WipeCut cut = f.wipe() != null && e.ownView() && Steve.on() ? new WipeCut(f.wipe()) : null;
         final boolean wiping = cut != null && (whole || active() && s.videoWidth == f.width() && s.videoHeight == f.height());
@@ -107,7 +118,7 @@ public final class SteveHud {
         if (melt != null) {
             oldPieces(g, melt, at, f.width(), f.height());
         }
-        upload(f, s, e.sentinel(), whole ? 1 : 2, melt, (byte) e.oldViewMarker());
+        upload(f, e.sentinel(), whole ? 1 : 2, melt, (byte) e.oldViewMarker());
         g.blit(RenderPipelines.GUI_TEXTURED, layerId, at[0], at[1], 0.0f, 0.0f, at[2], at[3], texW, texH, texW, texH);
         if (whole && !wiping) {
             SteveRun.drawBar(g, at, texW, texH);
@@ -163,7 +174,7 @@ public final class SteveHud {
             return null;
         }
         final boolean level = s.gamestate == Snapshot.GS_LEVEL && e.ownView() && s.videoWidth == f.width() && s.videoHeight == f.height();
-        upload(f, s, e.sentinel(), level ? 2 : 1, null, (byte) 0);
+        upload(f, e.sentinel(), level ? 2 : 1, null, (byte) 0);
         return blit(g, e, level, level && f.viewCleared() ? f.shades() : null);
     }
 
@@ -208,7 +219,7 @@ public final class SteveHud {
         return aspectCorrect;
     }
 
-    private static void upload(WoofEngine.Frame f, Snapshot s, int sentinelIndex, int mode, WipeCut melt, byte marker) {
+    private static void upload(WoofEngine.Frame f, int sentinelIndex, int mode, WipeCut melt, byte marker) {
         if (layer == null || texW != f.width() || texH != f.height()) {
             if (layer != null) {
                 layer.close();
@@ -233,7 +244,7 @@ public final class SteveHud {
             converted = new int[n];
         }
         if (mode == 2) {
-            HudLayer.convertHoles(f.pixels(), f.palette(), texW, texH, s, sentinelIndex, f.viewCleared(), true, converted);
+            HudLayer.convertHoles(f.pixels(), f.palette(), texW, texH, sentinelIndex, f.viewCleared(), converted);
         } else {
             HudLayer.convertWhole(f.pixels(), f.palette(), texW, texH, converted);
         }

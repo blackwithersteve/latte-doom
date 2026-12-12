@@ -21,7 +21,8 @@ public final class DoomSolid {
     private record State(FreeCamera.Anchor anchor, LevelSolid solid, WoofEngine engine) {
     }
 
-    public record Face(BlockHitResult hit, Vec3 at, LevelMaterial material, long spot, Vec3 middle, Vec3 u, Vec3 v, Vec3 normal) {
+    // surface: SteveConfig.WALL, FLOOR or CEILING
+    public record Face(BlockHitResult hit, Vec3 at, String texture, int surface, long spot, Vec3 middle, Vec3 u, Vec3 v, Vec3 normal) {
     }
 
     private static final double LIFT = 0.002;
@@ -198,8 +199,9 @@ public final class DoomSolid {
         if (hit.kind() != LevelSolid.WALL) {
             final int pic = hit.kind() == LevelSolid.FLOOR ? snap.sectorFloorPic(hit.sector()) : snap.sectorCeilingPic(hit.sector());
             final int bx = Mth.floor(at.x), bz = Mth.floor(at.z);
-            return face(target, at, pic >= 0 && pic < level.flatNames.length ? level.flatNames[pic] : "", spot(hit.kind(), hit.sector(), bx, bz),
-                new Vec3(bx + 0.5, at.y + n.y * LIFT, bz + 0.5), new Vec3(0.5, 0, 0), new Vec3(0, 0, 0.5), n);
+            return face(target, at, pic >= 0 && pic < level.flatNames.length ? level.flatNames[pic] : "", 1 << hit.kind(),
+                spot(hit.kind(), hit.sector(), bx, bz), new Vec3(bx + 0.5, at.y + n.y * LIFT, bz + 0.5), new Vec3(0.5, 0, 0),
+                new Vec3(0, 0, 0.5), n);
         }
         final int l = hit.line(), front = level.lineFrontSector(l);
         final boolean onFront = front == hit.sector();
@@ -212,12 +214,13 @@ public final class DoomSolid {
         final double along = (cell + 0.5) * FreeCamera.UNITS_PER_BLOCK / len;
         final int row = Mth.floor(at.y);
         final Vec3 middle = new Vec3(st.anchor.worldX(x1 + dx * along), row + 0.5, st.anchor.worldZ(y1 + dy * along)).add(n.scale(LIFT));
-        return face(target, at, tex > 0 && tex < level.textureNames.length ? level.textureNames[tex] : "", spot(LevelSolid.WALL, l, cell, row),
-            middle, new Vec3(dx / len * 0.5, 0, -dy / len * 0.5), new Vec3(0, 0.5, 0), n);
+        return face(target, at, tex > 0 && tex < level.textureNames.length ? level.textureNames[tex] : "", 1 << LevelSolid.WALL,
+            spot(LevelSolid.WALL, l, cell, row), middle, new Vec3(dx / len * 0.5, 0, -dy / len * 0.5), new Vec3(0, 0.5, 0), n);
     }
 
-    private static Face face(BlockHitResult target, Vec3 at, String texture, long spot, Vec3 middle, Vec3 u, Vec3 v, Vec3 n) {
-        return new Face(target, at, LevelMaterial.of(texture), spot, middle, u.cross(v).dot(n) < 0 ? u.scale(-1) : u, v, n);
+    private static Face face(BlockHitResult target, Vec3 at, String texture, int surface, long spot, Vec3 middle, Vec3 u, Vec3 v,
+                             Vec3 n) {
+        return new Face(target, at, texture, surface, spot, middle, u.cross(v).dot(n) < 0 ? u.scale(-1) : u, v, n);
     }
 
     private static long spot(int kind, int id, int u, int v) {

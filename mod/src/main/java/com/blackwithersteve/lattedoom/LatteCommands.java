@@ -3,6 +3,7 @@ package com.blackwithersteve.lattedoom;
 import com.blackwithersteve.lattedoom.wads.WadFile;
 import com.blackwithersteve.lattedoom.wads.WadLibrary;
 import com.mojang.brigadier.Command;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
@@ -11,6 +12,7 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
+import net.minecraft.commands.SharedSuggestionProvider;
 
 import java.util.List;
 import java.util.Locale;
@@ -34,6 +36,16 @@ final class LatteCommands {
                         .executes(run(ctx -> LatteDoomClient.play(StringArgumentType.getString(ctx, "files"))))))
                 .then(ClientCommands.literal("screen").executes(run(ctx -> Minecraft.getInstance().execute(LatteDoomClient::toMarine))))
                 .then(ClientCommands.literal("steve").executes(run(ctx -> steve())))
+                .then(ClientCommands.literal("config")
+                    .then(ClientCommands.literal("reload").executes(run(ctx -> SteveConfigs.reload().forEach(Latte::chat))))
+                    .then(ClientCommands.literal("look").executes(run(ctx -> SteveConfigs.look(Minecraft.getInstance()).forEach(Latte::chat))))
+                    .then(ClientCommands.literal("test")
+                        .then(ClientCommands.argument("name", StringArgumentType.string())
+                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(SteveConfigs.testable(), builder))
+                            .executes(run(ctx -> SteveConfigs.test(StringArgumentType.getString(ctx, "name"), 100).forEach(Latte::chat)))
+                            .then(ClientCommands.argument("times", IntegerArgumentType.integer(1, 100000))
+                                .executes(run(ctx -> SteveConfigs.test(StringArgumentType.getString(ctx, "name"),
+                                    IntegerArgumentType.getInteger(ctx, "times")).forEach(Latte::chat)))))))
                 .then(ClientCommands.literal("marine").executes(run(ctx -> Minecraft.getInstance().execute(LatteDoomClient::toMarine))))
                 .then(ClientCommands.literal("stop").executes(run(ctx -> LatteDoomClient.stop())))));
     }

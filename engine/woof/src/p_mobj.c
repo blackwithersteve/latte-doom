@@ -233,24 +233,15 @@ void P_XYMovement (mobj_t* mo)
                 // to your x,y values later to see if you were able to move
 
 #ifdef LATTE_LIB
-  extern int latte_host_steps(const mobj_t *mo, fixed_t xmove, fixed_t ymove);
-  extern boolean latte_host_teleport_ends(const mobj_t *mo);
+  // LATTE: DOOM's momentum does not move the host's player: it is owed to the body, and slowed below as ever
+  extern boolean latte_host_owes(mobj_t *mo, fixed_t xmove, fixed_t ymove);
+  if (latte_host_owes(mo, xmove, ymove))
+    oldx = mo->x + 1; // the body's move is the host's: counted as moved
+  else
 #endif
   do
     {
       fixed_t ptryx, ptryy;
-#ifdef LATTE_LIB
-      // LATTE: Steve's body in equal steps of 8 units or less
-      const int latte_parts = latte_host_steps(mo, xmove, ymove);
-      if (latte_parts)
-	{
-	  ptryx = mo->x + xmove / latte_parts;
-	  ptryy = mo->y + ymove / latte_parts;
-	  xmove -= xmove / latte_parts;
-	  ymove -= ymove / latte_parts;
-	}
-      else
-#endif
 
       // killough 8/9/98: fix bug in original Doom source:
       // Large negative displacements were never considered.
@@ -277,16 +268,6 @@ void P_XYMovement (mobj_t* mo)
       if (!P_TryMove(mo, ptryx, ptryy, true))
 	{
 	  // blocked move
-#ifdef LATTE_LIB
-	  // LATTE: a step the host asked for was refused: no slide
-	  extern mobj_t *latte_host_mo;
-	  extern void latte_host_refused(mobj_t *mo);
-	  if (mo == latte_host_mo)
-	    {
-	      latte_host_refused(mo);
-	      break;
-	    }
-#endif
 
 	  // killough 8/11/98: bouncing off walls
 	  // killough 10/98:
@@ -350,24 +331,8 @@ void P_XYMovement (mobj_t* mo)
 	      else // whatever else it is, it is now standing still in (x,y)
 		mo->momx = mo->momy = 0;
 	}
-#ifdef LATTE_LIB
-      else if (latte_parts && (mo->x != ptryx || mo->y != ptryy) && latte_host_teleport_ends(mo))
-	break; // LATTE: a teleport ends the host's walk where it put him
-#endif
     }
   while (xmove | ymove);
-
-#ifdef LATTE_LIB
-  {
-    // LATTE: the host's move carries no momentum
-    extern mobj_t *latte_host_mo;
-    if (mo == latte_host_mo)
-      {
-        mo->momx = mo->momy = 0;
-        return;
-      }
-  }
-#endif
 
   // slow down
 
@@ -829,7 +794,7 @@ void P_MobjThinker (mobj_t* mobj)
   // (we use pointer reference counting now)
 
 #ifdef LATTE_LIB
-  // LATTE: at the player's own place in the thinker list, the host's spot as momentum
+  // LATTE: at the player's own place in the thinker list, the host's player walks to where its body is
   extern void latte_host_begin(mobj_t *mobj);
   latte_host_begin(mobj);
 #endif
@@ -842,23 +807,6 @@ void P_MobjThinker (mobj_t* mobj)
       if (mobj->thinker.function.p1 == P_RemoveMobjThinkerDelayed) // killough
 	return;       // mobj was removed
     }
-
-#ifdef LATTE_LIB
-  // LATTE: DOOM's pushes move the host's player
-  extern boolean latte_host_push(mobj_t *mobj);
-  if (latte_host_push(mobj))
-    {
-      P_XYMovement(mobj);
-      if (mobj->thinker.function.p1 == P_RemoveMobjThinkerDelayed)
-	return;
-    }
-#endif
-
-#ifdef LATTE_LIB
-  // LATTE: the host's height above the floor, as momz
-  extern void latte_host_z(mobj_t *mobj);
-  latte_host_z(mobj);
-#endif
 
   if (mobj->z != mobj->floorz || mobj->momz)
     {

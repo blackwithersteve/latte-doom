@@ -13,13 +13,13 @@ public final class LightCollector {
     private static final double FADE = 96;
 
     public final float[] place = new float[MOST * 4], colour = new float[MOST * 4];
-    /** x, y, z each; shadows trace from these, not from place. */
+    // x, y, z each; shadows trace from these, not from place
     public final double[] where = new double[MOST * 3];
-    /** Minecraft's light blocks: x, y, z, reach, red, green, blue each, map units. */
+    // Minecraft's light blocks: x, y, z, reach, red, green, blue each, map units
     public static volatile float[] minecraft = new float[0];
-    /** Their glows: x, y, z, radius, red, green, blue each. */
+    // their glows: x, y, z, radius, red, green, blue each
     public static volatile float[] glows = new float[0];
-    /** Their shapes' boxes: low x, y, z, then high. */
+    // their shapes' boxes: low x, y, z, then high
     public static volatile float[] shapes = new float[0];
     public int count;
 

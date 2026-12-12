@@ -31,7 +31,7 @@ public final class LevelShots {
     private static final Map<Entity, IntOpenHashSet> HIT = Collections.synchronizedMap(new WeakHashMap<>());
     private static volatile Doom doom;
 
-    /** Called from any thread. */
+    // called from any thread
     public interface Doom {
         Frame frame();
 

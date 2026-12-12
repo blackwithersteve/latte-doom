@@ -50,17 +50,9 @@ public final class LatteDoomClient implements ClientModInitializer {
         }
 
         String chosen() {
-            final List<com.blackwithersteve.lattedoom.wads.DemoFile> made = Demos.scan(demoDir());
-            return !made.isEmpty() && made.get(0).path() != null && modified(made.get(0).path()) >= since - 2000
+            final List<DemoFile> made = Demos.scan(demoDir());
+            return !made.isEmpty() && made.get(0).path() != null && Demos.modified(made.get(0).path()) >= since - 2000
                 ? made.get(0).path().toString() : key;
-        }
-
-        private static long modified(Path p) {
-            try {
-                return Files.getLastModifiedTime(p).toMillis();
-            } catch (IOException e) {
-                return 0;
-            }
         }
     }
 
@@ -68,6 +60,7 @@ public final class LatteDoomClient implements ClientModInitializer {
     // a mapping clicks on every key repeat: one switch per press
     private static boolean switchLatched, consoleLatched;
     private static int screenWanted;
+    private static volatile boolean steveStart;
     private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("lattedoom", "lattedoom"));
     private static KeyMapping pickerKey, pickerDoomKey, useKey, switchKey, consoleKey;
 
@@ -101,6 +94,7 @@ public final class LatteDoomClient implements ClientModInitializer {
         HudElementRegistry.replaceElement(VanillaHudElements.HOTBAR, vanilla -> (g, delta) -> {
             if (!SteveHud.screen()) {
                 vanilla.extractRenderState(g, delta);
+                SteveBars.keys(g);
             }
         });
         for (Identifier low : List.of(VanillaHudElements.HELD_ITEM_TOOLTIP, VanillaHudElements.OVERLAY_MESSAGE, VanillaHudElements.CHAT,
@@ -200,7 +194,6 @@ public final class LatteDoomClient implements ClientModInitializer {
         SteveHud.tick(client);
         DemoBar.tick();
         ReplayView.tick(client);
-        ReplayTape.record(client);
         if (!Steve.pinned()) {
             Voidworld.hold(client);
         } else {
@@ -213,6 +206,18 @@ public final class LatteDoomClient implements ClientModInitializer {
             }
         }
         final WoofEngine engine = Woof.engine();
+        if (steveStart && Woof.running()) {
+            final Snapshot s = engine.snapshot();
+            if (s != null && s.gamestate == Snapshot.GS_LEVEL && !s.demoPlayback) {
+                steveStart = false;
+                if (client.gui.screen() instanceof WoofScreen && !Steve.on()) {
+                    toSteve();
+                    if (Steve.on()) {
+                        SteveHud.skipWipe();
+                    }
+                }
+            }
+        }
         if (Woof.running()) {
             engine.nativeApi().setFocus((client.gui.screen() instanceof DoomScreen || Steve.on()) && client.isWindowActive());
             engine.nativeApi().setMasterGain(client.options.getSoundSourceVolume(SoundSource.MASTER));
@@ -273,10 +278,14 @@ public final class LatteDoomClient implements ClientModInitializer {
         };
 
     public static void start(List<String> more) {
-        boot(null, more, false, null);
+        boot(null, more, false, null, false);
     }
 
-    private static void boot(WadLibrary.Plan plan, List<String> more, boolean replace, FromDemos watch) {
+    static boolean steveStart() {
+        return steveStart;
+    }
+
+    private static void boot(WadLibrary.Plan plan, List<String> more, boolean replace, FromDemos watch, boolean steve) {
         final Minecraft mc = Minecraft.getInstance();
         mc.execute(() -> {
             if (Woof.running() && !replace) {
@@ -321,6 +330,8 @@ public final class LatteDoomClient implements ClientModInitializer {
                 videoMirror = new VideoMirror();
                 videoMirror.start(WINDOW, e.nativeApi()::setHostVideo);
                 final int maxPitch = launch.maxPitch;
+                steveStart = steve;
+                SteveConfigs.begin(e, launch);
                 final int rc = e.init(launch.args(args), launch.baseDir, window.getWidth(), window.getHeight(), n -> {
                     n.setMaxPitch(maxPitch);
                     loadReplay(n, more);
@@ -329,6 +340,7 @@ public final class LatteDoomClient implements ClientModInitializer {
                     }
                 });
                 if (rc != 0) {
+                    steveStart = false;
                     Latte.chat("Woof failed to start (" + rc + "): " + e.endMessage() + " " + e.nativeApi().lastError());
                     e.stop();
                     return;
@@ -350,8 +362,10 @@ public final class LatteDoomClient implements ClientModInitializer {
                     openScreen();
                 }
             } catch (IOException ex) {
+                steveStart = false;
                 Latte.chat("Woof start failed: " + ex.getMessage());
             } catch (RuntimeException ex) {
+                steveStart = false;
                 Latte.chat("Woof start failed: " + ex);
                 ex.printStackTrace();
             }
@@ -395,6 +409,10 @@ public final class LatteDoomClient implements ClientModInitializer {
     }
 
     static void play(Wish wish) {
+        play(wish, false);
+    }
+
+    private static void play(Wish wish, boolean steve) {
         try {
             final Launch launch = Launch.read();
             final WadLibrary.Plan plan = library().plan(wish.names(), launch.iwad);
@@ -406,7 +424,7 @@ public final class LatteDoomClient implements ClientModInitializer {
                 Latte.chat("  " + note);
             }
             Files.writeString(launch.baseDir.resolve("last-play.txt"), wish.text());
-            boot(plan, new ArrayList<>(wish.args()), true, null);
+            boot(plan, new ArrayList<>(wish.args()), true, null, steve);
         } catch (IOException e) {
             Latte.chat("cannot play that: " + e.getMessage());
         }
@@ -577,9 +595,9 @@ public final class LatteDoomClient implements ClientModInitializer {
         return true;
     }
 
-    static void playPicked(List<String> names, List<String> args) {
+    static void playPicked(List<String> names, List<String> args, boolean steve) {
         Minecraft.getInstance().gui.setScreen(null);
-        play(new Wish(names, args));
+        play(new Wish(names, args), steve);
     }
 
     static Path demoDir() {
@@ -587,13 +605,11 @@ public final class LatteDoomClient implements ClientModInitializer {
     }
 
     private static void loadReplay(WoofNative n, List<String> more) {
-        ReplayTape.load(null);
         final int at = more.indexOf("-playdemo");
         if (at >= 0 && at + 1 < more.size() && more.get(at + 1).toLowerCase(java.util.Locale.ROOT).endsWith(".lmp")) {
             final DemoFile d = DemoFile.read(Path.of(more.get(at + 1)));
             if (d != null && d.replay()) {
                 n.replayLoad(d.aims());
-                ReplayTape.load(d.aims());
             }
         }
     }
@@ -611,7 +627,7 @@ public final class LatteDoomClient implements ClientModInitializer {
     static void watch(Demos.Entry e, String from, String name) {
         Minecraft.getInstance().gui.setScreen(null);
         boot(new WadLibrary.Plan(e.game(), e.files(), e.patches(), List.of(), null), e.args(), true,
-            new FromDemos(e.key(), from, name, false, e.demo().path() != null, false));
+            new FromDemos(e.key(), from, name, false, e.demo().path() != null, false), false);
     }
 
     static void record(Record r, String from) {
@@ -624,7 +640,7 @@ public final class LatteDoomClient implements ClientModInitializer {
             return;
         }
         Minecraft.getInstance().gui.setScreen(null);
-        boot(r.plan, args, true, new FromDemos(r.path().toString(), from, r.name(), true, true, r.latte()));
+        boot(r.plan, args, true, new FromDemos(r.path().toString(), from, r.name(), true, true, r.latte()), false);
     }
 
     static void openDemoFolder() {
@@ -638,6 +654,7 @@ public final class LatteDoomClient implements ClientModInitializer {
 
     public static void stop() {
         fromDemos = null;
+        steveStart = false;
         SteveMode.forget();
         SteveMode.newEngine();
         screenWanted = 0;

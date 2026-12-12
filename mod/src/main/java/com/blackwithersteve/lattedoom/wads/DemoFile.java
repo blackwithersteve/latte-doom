@@ -13,7 +13,7 @@ import java.util.Set;
 
 // read as Woof's G_DoPlayDemo reads it, footer lumps PORTNAME and CMDLINE included
 public record DemoFile(String name, Path path, WadFile source, String lump, int version, int skill, int episode, int map,
-                       String mapName, int players, int tics, String port, List<String> line, byte[] aims) {
+                       String mapName, int players, int tics, String port, List<String> line, byte[] aims, boolean steve) {
     public static final int TICRATE = 35;
     private static final int MARKER = 0x80;
     private static final Set<String> FILE_LISTS = Set.of("-file", "-deh", "-bex", "-merge");
@@ -120,7 +120,7 @@ public record DemoFile(String name, Path path, WadFile source, String lump, int 
     }
 
     public static DemoFile parse(String name, Path path, WadFile source, String lump, byte[] d) {
-        final DemoFile bad = new DemoFile(name, path, source, lump, -1, 0, 0, 0, null, 0, 0, null, null, null);
+        final DemoFile bad = new DemoFile(name, path, source, lump, -1, 0, 0, 0, null, 0, 0, null, null, null, false);
         try {
             final DemoFile f = d.length < 0xd ? null : parse(name, path, source, lump, d, 0);
             return f == null ? bad : f;
@@ -210,7 +210,8 @@ public record DemoFile(String name, Path path, WadFile source, String lump, int 
                 }
             }
         }
-        return new DemoFile(name, path, source, lump, v, skill, episode, map, mapName, players, tics, port, line, aims);
+        return new DemoFile(name, path, source, lump, v, skill, episode, map, mapName, players, tics, port, line, aims,
+            ReplayStream.steve(aims));
     }
 
     private static String ascii(byte[] d, int at, int n) {

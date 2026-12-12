@@ -62,18 +62,8 @@ public final class SeamShift {
         return new double[] {ex + v[0], ey + v[1]};
     }
 
-    public double[] unmapPoint(double x, double y) {
-        final double[] v = unturn(x - ex, y - ey);
-        return new double[] {sx + v[0], sy + v[1]};
-    }
-
     public int[] mapFixed(int x, int y) {
         final double[] q = mapPoint(x / UNIT, y / UNIT);
-        return new int[] {SteveClip.fixed(q[0]), SteveClip.fixed(q[1])};
-    }
-
-    public int[] unmapFixed(int x, int y) {
-        final double[] q = unmapPoint(x / UNIT, y / UNIT);
         return new int[] {SteveClip.fixed(q[0]), SteveClip.fixed(q[1])};
     }
 
@@ -223,6 +213,7 @@ public final class SeamShift {
         return p == null || p.lost() || p.place() != null ? List.of() : p.shifts().reversed();
     }
 
+    // DOOM's push is the marine's, who is past the seams the body has not taken
     public static int[] carryBack(int[] push, Plan pending) {
         if (push == null || backwards(pending).isEmpty() || push[0] == 0 && push[1] == 0) {
             return push;
@@ -233,27 +224,10 @@ public final class SeamShift {
             x = v[0];
             y = v[1];
         }
-        return new int[] {(int) Math.round(x), (int) Math.round(y)};
-    }
-
-    public static int[] marineBack(Snapshot snap, Plan pending) {
-        if (snap == null) {
-            return null;
-        }
-        final int m = snap.playerMobj(snap.displayPlayer);
-        if (m < 0 || m >= snap.numMobjs) {
-            return null;
-        }
-        int x = snap.mobjX(m), y = snap.mobjY(m), z = snap.mobjZ(m);
-        for (SeamShift t : backwards(pending)) {
-            if (t.gametic() < snap.gametic) {
-                final int[] q = t.unmapFixed(x, y);
-                x = q[0];
-                y = q[1];
-                z -= t.dzFixed();
-            }
-        }
-        return new int[] {x, y, z};
+        final int[] out = push.clone();
+        out[0] = (int) Math.round(x);
+        out[1] = (int) Math.round(y);
+        return out;
     }
 
     public static int dzShown(Plan pending, int snapTic) {
@@ -262,27 +236,5 @@ public final class SeamShift {
             dz += t.gametic() < snapTic ? t.dzFixed() : 0;
         }
         return dz;
-    }
-
-    public static int[] answerBack(int[] answer, Plan pending) {
-        if (answer == null || backwards(pending).isEmpty() || answer.length <= WoofNative.HOST_PUSHY) {
-            return answer;
-        }
-        final int[] out = answer.clone();
-        for (SeamShift t : backwards(pending)) {
-            if (t.gametic() > out[WoofNative.HOST_GAMETIC]) {
-                continue;
-            }
-            final int[] q = t.unmapFixed(out[WoofNative.HOST_X], out[WoofNative.HOST_Y]);
-            out[WoofNative.HOST_X] = q[0];
-            out[WoofNative.HOST_Y] = q[1];
-            out[WoofNative.HOST_Z] -= t.dzFixed();
-            out[WoofNative.HOST_FLOORZ] -= t.dzFixed();
-            out[WoofNative.HOST_CEILINGZ] -= t.dzFixed();
-            final double[] m = t.unturn(out[WoofNative.HOST_PUSHX], out[WoofNative.HOST_PUSHY]);
-            out[WoofNative.HOST_PUSHX] = (int) Math.round(m[0]);
-            out[WoofNative.HOST_PUSHY] = (int) Math.round(m[1]);
-        }
-        return out;
     }
 }

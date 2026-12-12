@@ -1,100 +1,136 @@
 package com.blackwithersteve.lattedoom;
 
+import com.blackwithersteve.lattedoom.config.SteveConfig;
+import com.blackwithersteve.lattedoom.config.SteveLevel;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.commands.arguments.item.ItemInput;
+import net.minecraft.commands.arguments.item.ItemParser;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.BlocksAttacks;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.LootTable;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.Vec3;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 
 public final class SteveSpoils {
+    private static final Logger LOG = LoggerFactory.getLogger("latte-doom");
     private static final int CHAINSAW = 9;
-    // LATTE_PACT_*, set by the client each tick
-    public static volatile int pact;
-    static final int SWIFT = 1, THICK = 2, NIGHT = 3, LEAN = 4, ECHOES = 5, GLASS = 6;
-
-    private record Give(Item item, int least, int most) {
-    }
-
-    // in latte_api.h's SALVAGE order
-    private static final Give[][] SALVAGE = {
-        {new Give(Items.IRON_NUGGET, 2, 4)},
-        {new Give(Items.IRON_NUGGET, 6, 9), new Give(Items.GUNPOWDER, 1, 1)},
-        {new Give(Items.GUNPOWDER, 1, 1), new Give(Items.IRON_NUGGET, 1, 2)},
-        {new Give(Items.GUNPOWDER, 3, 5), new Give(Items.IRON_NUGGET, 3, 5)},
-        {new Give(Items.GUNPOWDER, 1, 2), new Give(Items.IRON_NUGGET, 2, 2)},
-        {new Give(Items.TNT, 1, 1), new Give(Items.GUNPOWDER, 2, 4), new Give(Items.IRON_INGOT, 1, 1)},
-        {new Give(Items.REDSTONE, 2, 4)},
-        {new Give(Items.REDSTONE, 8, 12), new Give(Items.GLOWSTONE_DUST, 2, 4)},
-        {new Give(Items.LEATHER, 3, 5), new Give(Items.STRING, 2, 4)},
-        {new Give(Items.IRON_INGOT, 3, 3), new Give(Items.IRON_CHAIN, 1, 2)},
-        {new Give(Items.IRON_INGOT, 2, 3), new Give(Items.GUNPOWDER, 1, 2), new Give(Items.OAK_PLANKS, 2, 4)},
-        {new Give(Items.IRON_INGOT, 4, 5), new Give(Items.GUNPOWDER, 2, 3), new Give(Items.OAK_PLANKS, 2, 3)},
-        {new Give(Items.IRON_INGOT, 5, 6), new Give(Items.REDSTONE, 2, 2), new Give(Items.GUNPOWDER, 2, 2)},
-        {new Give(Items.IRON_INGOT, 6, 6), new Give(Items.TNT, 1, 2), new Give(Items.REDSTONE, 2, 2)},
-        {new Give(Items.GOLD_INGOT, 3, 4), new Give(Items.REDSTONE, 6, 8), new Give(Items.GLOWSTONE_DUST, 3, 3),
-            new Give(Items.QUARTZ, 2, 2)},
-        {new Give(Items.DIAMOND, 2, 3), new Give(Items.GOLD_INGOT, 4, 4), new Give(Items.EMERALD, 1, 1),
-            new Give(Items.REDSTONE_BLOCK, 1, 1)},
-    };
-
-    private static final Give[] COMMON = {new Give(Items.IRON_NUGGET, 4, 8), new Give(Items.GUNPOWDER, 1, 3),
-        new Give(Items.REDSTONE, 2, 5), new Give(Items.COAL, 2, 4)};
-    private static final Give[] UNCOMMON = {new Give(Items.IRON_INGOT, 1, 2), new Give(Items.GOLD_NUGGET, 3, 6),
-        new Give(Items.GLOWSTONE_DUST, 1, 3), new Give(Items.LAPIS_LAZULI, 2, 4)};
-    private static final Give[] RARE = {new Give(Items.GOLD_INGOT, 1, 2), new Give(Items.EMERALD, 1, 1),
-        new Give(Items.DIAMOND, 1, 1)};
-
-    private static final Give[] SMALL = {new Give(Items.APPLE, 1, 1), new Give(Items.BREAD, 1, 1), new Give(Items.CARROT, 1, 2),
-        new Give(Items.BAKED_POTATO, 1, 1), new Give(Items.COOKIE, 2, 3), new Give(Items.COOKED_COD, 1, 1)};
-    private static final Give[] MEDIUM = {new Give(Items.COOKED_PORKCHOP, 1, 2), new Give(Items.COOKED_BEEF, 1, 2),
-        new Give(Items.COOKED_CHICKEN, 1, 2), new Give(Items.COOKED_MUTTON, 1, 2), new Give(Items.PUMPKIN_PIE, 1, 1)};
-    private static final Give[] LARGE = {new Give(Items.GOLDEN_CARROT, 1, 2), new Give(Items.COOKED_BEEF, 2, 3),
-        new Give(Items.RABBIT_STEW, 1, 1), new Give(Items.CAKE, 1, 1)};
-    private static final Give[] BOSS = {new Give(Items.GOLDEN_APPLE, 1, 2)};
+    public static volatile SteveLevel level = SteveConfig
+        .load(name -> SteveConfig.DEFAULT.equals(name) ? SteveConfig.shipped() : null, null, null).level("", 4, null);
+    // an item's text read against one server's registries; the server thread's alone
+    private static final Map<String, Optional<ItemInput>> ITEMS = new HashMap<>();
+    private static MinecraftServer itemsOf;
 
     private SteveSpoils() {
     }
 
-    public static void salvage(ServerPlayer sp, int item, boolean dropped, boolean custom, double x, double y, double z) {
-        final RandomSource r = sp.getRandom();
-        final Give[] gives = custom ? draws(r, item >= CHAINSAW ? 2 : 1) : SALVAGE[item];
-        for (Give g : gives) {
-            final int n = g.least() + r.nextInt(g.most() - g.least() + 1), got = dropped ? Math.max(1, n / 2) : n;
-            drop(sp.level(), new ItemStack(g.item(), finds() ? got * 2 : got), x, y, z, true);
-        }
+    private static SteveLevel.Rng rng(RandomSource r) {
+        return new SteveLevel.Rng() {
+            @Override
+            public int between(int least, int most) {
+                return least + r.nextInt(most - least + 1);
+            }
+
+            @Override
+            public double unit() {
+                return r.nextDouble();
+            }
+        };
     }
 
-    private static Give[] draws(RandomSource r, int count) {
-        final Give[] out = new Give[count];
-        for (int i = 0; i < count; i++) {
-            final int roll = r.nextInt(100);
-            final Give[] pool = roll < 75 ? COMMON : roll < 95 ? UNCOMMON : RARE;
-            out[i] = pool[r.nextInt(pool.length)];
+    private static Optional<ItemInput> item(ServerLevel world, String text) {
+        if (itemsOf != world.getServer()) {
+            ITEMS.clear();
+            itemsOf = world.getServer();
+        }
+        return ITEMS.computeIfAbsent(text, t -> {
+            try {
+                final StringReader reader = new StringReader(t);
+                final ItemInput in = new ItemParser(world.registryAccess()).parse(reader);
+                if (!reader.canRead()) {
+                    return Optional.of(in);
+                }
+                LOG.warn("Steve's config: \"{}\" goes on after its item; nothing is given for it", t);
+            } catch (CommandSyntaxException e) {
+                LOG.warn("Steve's config: no item \"{}\" ({}); nothing is given for it", t, e.getMessage());
+            }
+            return Optional.empty();
+        });
+    }
+
+    static List<ItemStack> stacks(ServerPlayer sp, SteveLevel.Drop d, double x, double y, double z) {
+        final List<ItemStack> out = new ArrayList<>();
+        if (d.lootTable()) {
+            final Identifier id = Identifier.tryParse(d.item());
+            if (id == null) {
+                return out;
+            }
+            final LootTable table = sp.level().getServer().reloadableRegistries().getLootTable(ResourceKey.create(Registries.LOOT_TABLE, id));
+            final LootParams params = new LootParams.Builder(sp.level()).withParameter(LootContextParams.ORIGIN, new Vec3(x, y, z))
+                .withOptionalParameter(LootContextParams.THIS_ENTITY, sp).withLuck(sp.getLuck()).create(LootContextParamSets.CHEST);
+            for (int i = 0; i < d.count(); i++) {
+                out.addAll(table.getRandomItems(params));
+            }
+            return out;
+        }
+        final ItemInput in = item(sp.level(), d.item()).orElse(null);
+        try {
+            for (int left = d.count(); in != null && left > 0; ) {
+                final ItemStack s = in.createItemStack(1);
+                final int n = Math.min(left, s.getMaxStackSize());
+                s.setCount(n);
+                out.add(s);
+                left -= n;
+            }
+        } catch (CommandSyntaxException e) {
+            LOG.warn("Steve's config: \"{}\" makes no item ({})", d.item(), e.getMessage());
         }
         return out;
     }
 
-    static boolean finds() {
-        return pact == NIGHT || pact == LEAN;
+    private static void give(ServerPlayer sp, List<SteveLevel.Drop> drops, double x, double y, double z, boolean now) {
+        for (SteveLevel.Drop d : drops) {
+            for (ItemStack s : stacks(sp, d, x, y, z)) {
+                drop(sp.level(), s, x, y, z, now);
+            }
+        }
     }
 
-    static int experience(int health) {
-        return health < 100 ? 3 : health < 500 ? 5 : health < 1000 ? 10 : health < 3000 ? 20 : 50;
-    }
-
-    public static int worth(int health) {
-        return experience(health) * (pact == ECHOES ? 2 : 1);
+    public static void salvage(ServerPlayer sp, int item, boolean dropped, boolean custom, double x, double y, double z) {
+        if (item < 0 || item >= 16) {
+            return;
+        }
+        final String name = custom ? item >= CHAINSAW ? "other_weapon" : "other_ammo" : SteveConfig.PICKUPS.get(item);
+        give(sp, level.pickup(rng(sp.getRandom()), name, dropped), x, y, z, true);
     }
 
     static int level(ServerPlayer sp, ResourceKey<Enchantment> key) {
@@ -102,39 +138,59 @@ public final class SteveSpoils {
             sp.getMainHandItem());
     }
 
-    public static void killed(ServerPlayer sp, int type, int health, double x, double y, double z) {
+    public static void killed(ServerPlayer sp, SteveLevel.Monster monster, double x, double y, double z) {
         final RandomSource r = sp.getRandom();
-        final int looting = level(sp, Enchantments.LOOTING) + (pact == GLASS ? 1 : 0), food = pact == THICK ? 2 : 1;
-        ExperienceOrb.award(sp.level(), new Vec3(x, y, z), worth(health));
-        if (r.nextInt(100) < Math.min(100, (health < 100 ? 30 : health < 1000 ? 45 : 100) + 10 * looting)) {
-            final int arrows = (health < 100 ? 1 + r.nextInt(3) : health < 1000 ? 2 + r.nextInt(4) : 4 + r.nextInt(5)) + r.nextInt(looting + 1);
-            drop(sp.level(), new ItemStack(Items.ARROW, pact == SWIFT ? arrows * 2 : arrows), x, y, z, false);
+        final SteveLevel.Kill kill = level.kill(rng(r), monster, level(sp, Enchantments.LOOTING));
+        final int xp = (int) kill.xp() + (r.nextDouble() < kill.xp() - (int) kill.xp() ? 1 : 0);
+        if (xp > 0) {
+            ExperienceOrb.award(sp.level(), new Vec3(x, y, z), xp);
         }
-        final int chance = Math.min(100, (health < 100 ? 20 : health < 500 ? 30 : health < 1000 ? 45 : 100) + 10 * looting);
-        if (r.nextInt(100) >= chance) {
+        give(sp, kill.drops(), x, y, z, false);
+    }
+
+    public static void felled(ServerPlayer sp, int tree, double x, double y, double z) {
+        give(sp, level.tree(rng(sp.getRandom()), tree == 2 ? "big_tree" : "burnt_tree"), x, y + 0.5, z, true);
+    }
+
+    // null: not mined
+    public static BlockState block(String texture, int surface) {
+        final String name = texture.toUpperCase(Locale.ROOT);
+        final SteveLevel.Surface s = name.isEmpty() || name.equals("-") || name.startsWith("F_SKY") ? null : level.surface(name, surface);
+        if (s == null) {
+            return null;
+        }
+        final Identifier id = s.block() == null ? null : Identifier.tryParse(s.block());
+        return (id == null ? Optional.<Block>empty() : BuiltInRegistries.BLOCK.getOptional(id)).orElse(Blocks.STONE).defaultBlockState();
+    }
+
+    // surface: SteveConfig.WALL, FLOOR or CEILING
+    public static void mined(ServerPlayer sp, String texture, int surface, BlockState block, BlockPos pos, double x, double y, double z) {
+        sp.getMainHandItem().mineBlock(sp.level(), block, pos, sp);
+        sp.causeFoodExhaustion(0.005f);
+        final boolean tool = sp.hasCorrectToolForDrops(block);
+        final List<SteveLevel.Drop> drops = level.mine(rng(sp.getRandom()), texture, surface, tool, level(sp, Enchantments.FORTUNE));
+        if (drops == null) {
             return;
         }
-        final Give[] pool = health < 100 ? SMALL : health < 500 ? MEDIUM : health < 1000 ? LARGE : BOSS;
-        final boolean undead = SteveStrike.kind(type) == SteveStrike.Kind.UNDEAD && r.nextInt(3) == 0;
-        final Give g = undead ? new Give(Items.ROTTEN_FLESH, 1, 2) : pool[r.nextInt(pool.length)];
-        drop(sp.level(), new ItemStack(g.item(), (g.least() + r.nextInt(g.most() - g.least() + 1) + r.nextInt(looting + 1)) * food), x, y,
-            z, false);
-        if (health >= 1000) {
-            drop(sp.level(), new ItemStack(Items.COOKED_BEEF, (2 + r.nextInt(3)) * food), x, y, z, false);
-            if (health >= 3000 && r.nextInt(10) == 0) {
-                drop(sp.level(), new ItemStack(Items.ENCHANTED_GOLDEN_APPLE), x, y, z, false);
+        for (SteveLevel.Drop d : drops) {
+            for (ItemStack s : stacks(sp, d, x, y, z)) {
+                final ItemEntity e = new ItemEntity(sp.level(), x, y, z, s);
+                e.setDefaultPickUpDelay();
+                sp.level().addFreshEntity(e);
             }
         }
     }
 
-    public static void felled(ServerPlayer sp, int tree, double x, double y, double z) {
-        final RandomSource r = sp.getRandom();
-        final boolean big = tree == 2;
-        drop(sp.level(), new ItemStack(Items.OAK_LOG, big ? 3 + r.nextInt(3) : 1 + r.nextInt(3)), x, y + 0.5, z, true);
-        final int more = big ? r.nextInt(3) : 1 + r.nextInt(2);
-        if (more > 0) {
-            drop(sp.level(), new ItemStack(big ? Items.STICK : Items.CHARCOAL, more), x, y + 0.5, z, true);
+    // into Steve's hands: the level's clear takes what lies on the ground
+    public static List<ItemStack> paid(ServerPlayer sp, SteveLevel from, SteveLevel.Reward reward) {
+        final List<ItemStack> out = new ArrayList<>();
+        for (SteveLevel.Drop d : from.pay(rng(sp.getRandom()), reward)) {
+            for (ItemStack s : stacks(sp, d, sp.getX(), sp.getY(), sp.getZ())) {
+                out.add(s.copy());
+                sp.getInventory().placeItemBackInInventory(s);
+            }
         }
+        return out;
     }
 
     private static void drop(ServerLevel level, ItemStack stack, double x, double y, double z, boolean now) {

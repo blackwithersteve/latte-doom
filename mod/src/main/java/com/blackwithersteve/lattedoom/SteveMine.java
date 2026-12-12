@@ -30,7 +30,6 @@ import org.joml.Vector3f;
 import java.util.UUID;
 
 final class SteveMine {
-    static final float HAND = 1 / 30f;
     private static long spot = Long.MIN_VALUE;
     private static float progress;
     private static int ticks, delay;
@@ -59,7 +58,8 @@ final class SteveMine {
             return;
         }
         final DoomSolid.Face f = DoomSolid.face(mc.hitResult);
-        if (f == null || f.material() == null) {
+        final BlockState block = f == null ? null : SteveSpoils.block(f.texture(), f.surface());
+        if (block == null) {
             stop();
             return;
         }
@@ -70,10 +70,9 @@ final class SteveMine {
         if (delay > 0) {
             return;
         }
-        final BlockState block = f.material().block();
         final SoundType sound = block.getSoundType();
         final Vec3 at = f.at();
-        progress += Math.max(block.getDestroyProgress(p, mc.level, f.hit().getBlockPos()), HAND);
+        progress += Math.max(block.getDestroyProgress(p, mc.level, f.hit().getBlockPos()), hand());
         p.swing(InteractionHand.MAIN_HAND);
         if (ticks++ % 4 == 0) {
             mc.level.playLocalSound(at.x, at.y, at.z, sound.getHitSound(), SoundSource.BLOCKS, (sound.getVolume() + 1) / 8, sound.getPitch() * 0.5f,
@@ -87,7 +86,7 @@ final class SteveMine {
         mc.level.playLocalSound(at.x, at.y, at.z, sound.getBreakSound(), SoundSource.BLOCKS, (sound.getVolume() + 1) / 2, sound.getPitch() * 0.8f,
             false);
         bits(mc, f, block, 16);
-        mined(mc, p, f);
+        mined(mc, p, f, block);
         stop();
         delay = 5;
     }
@@ -138,7 +137,7 @@ final class SteveMine {
         }
         final BlockState block = Blocks.OAK_LOG.defaultBlockState();
         final SoundType sound = block.getSoundType();
-        progress += Math.max(block.getDestroyProgress(p, mc.level, BlockPos.containing(t.at())), HAND);
+        progress += Math.max(block.getDestroyProgress(p, mc.level, BlockPos.containing(t.at())), hand());
         p.swing(InteractionHand.MAIN_HAND);
         if (ticks++ % 4 == 0) {
             mc.level.playLocalSound(t.at().x, t.at().y, t.at().z, sound.getHitSound(), SoundSource.BLOCKS, (sound.getVolume() + 1) / 8,
@@ -157,6 +156,11 @@ final class SteveMine {
         delay = 5;
     }
 
+    // a tick's share of a mine by bare hand
+    private static float hand() {
+        return (float) (1 / (SteveSpoils.level.handMining * 20));
+    }
+
     private static void stop() {
         spot = Long.MIN_VALUE;
         progress = 0;
@@ -173,19 +177,18 @@ final class SteveMine {
         }
     }
 
-    private static void mined(Minecraft mc, LocalPlayer p, DoomSolid.Face f) {
+    private static void mined(Minecraft mc, LocalPlayer p, DoomSolid.Face f, BlockState block) {
         final IntegratedServer server = mc.getSingleplayerServer();
         if (server == null) {
             return;
         }
         final UUID id = p.getUUID();
-        final LevelMaterial m = f.material();
         final BlockPos pos = f.hit().getBlockPos();
         final Vec3 drop = f.at().add(f.normal().scale(0.3));
         server.execute(() -> {
             final ServerPlayer sp = server.getPlayerList().getPlayer(id);
             if (sp != null) {
-                m.mined(sp, pos, drop.x, drop.y, drop.z);
+                SteveSpoils.mined(sp, f.texture(), f.surface(), block, pos, drop.x, drop.y, drop.z);
             }
         });
     }

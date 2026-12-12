@@ -44,7 +44,10 @@ import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelTerrainRenderContext;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BindGroupLayouts;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -123,6 +126,7 @@ final class WorldPass implements AutoCloseable {
     private static final float AO_REACH = 48;
     private static final int DRAWN = GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT;
     private static final int COPIED = GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_DST;
+    static final Matrix4f MAP_TO_WORLD = new Matrix4f().set(FreeCamera.mapToWorld());
 
     record Counts(int triangles, int calls, int sprites, int things, int width, int height) {
     }
@@ -341,8 +345,24 @@ final class WorldPass implements AutoCloseable {
         encoder.writeToBuffer(mergeVertices.slice(0, triangle.remaining()), triangle);
     }
 
-    boolean renderInWorld(View view, Matrix4f clip, GpuTextureView colour, GpuTextureView depth, int width, int height, int levelW,
-                          int levelH, boolean withSky, WoofEngine.Pin at, boolean plain) {
+    boolean renderInWorld(LevelTerrainRenderContext ctx, FreeCamera.Anchor anchor, Snapshot snap, WoofEngine.Pin at, boolean plain) {
+        final Minecraft mc = Minecraft.getInstance();
+        final CameraRenderState cam = ctx.levelState().cameraRenderState;
+        final RenderTarget main = ctx.gameRenderer().mainRenderTarget();
+        final int levelH = snap.videoHeight > 0 && snap.videoHeight < main.height ? snap.videoHeight : main.height;
+        final int levelW = levelH == main.height ? main.width : Math.max(1, (int) Math.round(main.width * (double) levelH / main.height));
+        final double vfov = Math.toDegrees(2 * Math.atan(1 / Math.max(1e-3, Math.abs(cam.projectionMatrix.m11()))));
+        final View view = FreeCamera.view(anchor, cam.pos.x, cam.pos.y, cam.pos.z, cam.yRot, cam.xRot, vfov, levelW, levelH,
+            snap.projection / 65536.0);
+        final Matrix4f clip = new Matrix4f(cam.projectionMatrix).mul(cam.viewRotationMatrix).mul(MAP_TO_WORLD);
+        final boolean drawn = renderInWorld(view, clip, main.getColorTextureView(), main.getDepthTextureView(), main.width, main.height,
+            levelW, levelH, LevelWorld.is(mc.level), at, plain);
+        engine.levelShown(mc.getFrameTimeNs(), drawn ? snap.videoHeight : 0);
+        return drawn;
+    }
+
+    private boolean renderInWorld(View view, Matrix4f clip, GpuTextureView colour, GpuTextureView depth, int width, int height, int levelW,
+                                  int levelH, boolean withSky, WoofEngine.Pin at, boolean plain) {
         if (failure != null || inWorldFailure != null) {
             return false;
         }

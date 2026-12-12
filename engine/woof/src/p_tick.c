@@ -380,8 +380,9 @@ void P_Ticker (void)
   // All of this complicated mess is used to preserve demo sync.
 
 #ifdef LATTE_LIB
-  extern boolean latte_console_down; // LATTE: the console pauses as the menu does
-  const boolean latte_menu_pause = menuactive || latte_console_down;
+  extern boolean latte_console_down; // LATTE: the console pauses as the menu does, and so does the host's pause
+  extern boolean latte_host_paused(void);
+  const boolean latte_menu_pause = menuactive || latte_console_down || latte_host_paused();
 #else
   const boolean latte_menu_pause = menuactive;
 #endif

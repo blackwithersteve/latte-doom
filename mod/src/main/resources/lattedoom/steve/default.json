@@ -1,0 +1,266 @@
+// Steve's game. Written out at every start: edits here are lost.
+// A config of your own: another file here with only what differs, picked in Woof's options, STEVE. README.txt has the rest.
+{
+  // 1. LOOT
+  "loot": {
+    "find_chance": 0.30,      // a find with a mine, right tool only
+    "fortune_chance": 0.10,   // added for each level of Fortune
+    "looting_chance": 0.10,   // added to a monster's chances for each level of Looting
+    "counts": 1.0,            // times every count
+    "xp": 1.0,                // times every kill's experience
+    "dropped": 0.5            // a monster's dropped clip or gun against one lying in the level
+  },
+
+  // 2. SKILL: by DOOM's skill, the easiest first
+  "skill": {
+    "counts": [1.0, 1.0, 1.0, 1.0, 1.0],
+    "xp": [1.0, 1.0, 1.0, 1.0, 1.0],
+    "levels": [1.0, 1.0, 1.0, 1.0, 1.0]   // a level's end
+  },
+
+  // 3. TABLES: one entry by weight; "pick": "all": every entry by its chance.
+  // An entry: "item" (as in /give), "table", "loot_table" or "nothing".
+  // "looting", "fortune": the enchantment counts for the entry. "kind": what a card's gift goes by.
+  "tables": {
+    "rubble": { "entries": [
+      { "item": "minecraft:cobblestone", "count": [1, 3], "weight": 45 },
+      { "item": "minecraft:oak_planks", "count": [1, 3], "weight": 35 },
+      { "item": "minecraft:stick", "count": [1, 3], "weight": 20 }
+    ] },
+    "finds": { "kind": "finds", "entries": [
+      { "item": "minecraft:coal", "count": [1, 3], "weight": 26, "fortune": true },
+      { "item": "minecraft:flint", "count": [1, 2], "weight": 14 },
+      { "item": "minecraft:raw_copper", "count": [1, 3], "weight": 14, "fortune": true },
+      { "item": "minecraft:raw_iron", "count": [1, 2], "weight": 14, "fortune": true },
+      { "item": "minecraft:string", "count": [1, 2], "weight": 10 },
+      { "item": "minecraft:leather", "weight": 6 },
+      { "item": "minecraft:feather", "count": [1, 2], "weight": 6 },
+      { "item": "minecraft:gold_nugget", "count": [2, 4], "weight": 5, "fortune": true },
+      { "item": "minecraft:redstone", "count": [2, 4], "weight": 3, "fortune": true },
+      { "item": "minecraft:apple", "weight": 2 }
+    ] },
+
+    "arrows_few": { "kind": "arrows", "entries": [ { "item": "minecraft:arrow", "count": [1, 3], "looting": true } ] },
+    "arrows_some": { "kind": "arrows", "entries": [ { "item": "minecraft:arrow", "count": [2, 5], "looting": true } ] },
+    "arrows_many": { "kind": "arrows", "entries": [ { "item": "minecraft:arrow", "count": [4, 8], "looting": true } ] },
+
+    "food_small": { "kind": "food", "entries": [
+      { "item": "minecraft:bread", "looting": true },
+      { "item": "minecraft:apple", "looting": true },
+      { "item": "minecraft:baked_potato", "looting": true },
+      { "item": "minecraft:cooked_cod", "looting": true }
+    ] },
+    "food_medium": { "kind": "food", "entries": [
+      { "item": "minecraft:cooked_porkchop", "count": [1, 2], "looting": true },
+      { "item": "minecraft:cooked_beef", "count": [1, 2], "looting": true },
+      { "item": "minecraft:cooked_chicken", "count": [1, 2], "looting": true },
+      { "item": "minecraft:cooked_mutton", "count": [1, 2], "looting": true },
+      { "item": "minecraft:pumpkin_pie", "looting": true }
+    ] },
+    "food_large": { "kind": "food", "entries": [
+      { "item": "minecraft:cooked_beef", "count": [2, 3], "looting": true },
+      { "item": "minecraft:golden_carrot", "count": [1, 2], "looting": true },
+      { "item": "minecraft:rabbit_stew" },
+      { "item": "minecraft:cake" }
+    ] },
+    "food_great": { "kind": "food", "pick": "all", "entries": [
+      { "item": "minecraft:golden_apple" },
+      { "item": "minecraft:cooked_beef", "count": [2, 4], "looting": true }
+    ] },
+    "food_boss": { "kind": "food", "pick": "all", "entries": [
+      { "item": "minecraft:golden_apple", "count": [1, 2] },
+      { "item": "minecraft:cooked_beef", "count": [2, 4], "looting": true },
+      { "item": "minecraft:enchanted_golden_apple", "chance": 0.10 }
+    ] },
+    // the possessed: a third rotten
+    "food_small_undead": { "kind": "food", "entries": [
+      { "item": "minecraft:rotten_flesh", "count": [1, 2], "weight": 1 }, { "table": "food_small", "weight": 2 } ] },
+    "food_medium_undead": { "kind": "food", "entries": [
+      { "item": "minecraft:rotten_flesh", "count": [1, 2], "weight": 1 }, { "table": "food_medium", "weight": 2 } ] },
+    "food_large_undead": { "kind": "food", "entries": [
+      { "item": "minecraft:rotten_flesh", "count": [1, 2], "weight": 1 }, { "table": "food_large", "weight": 2 } ] },
+
+    // crafting parts
+    "parts_weak": { "entries": [
+      { "item": "minecraft:iron_nugget", "count": [3, 6], "weight": 30 },
+      { "item": "minecraft:string", "count": [1, 2], "weight": 20 },
+      { "item": "minecraft:leather", "count": [1, 2], "weight": 15 },
+      { "item": "minecraft:coal", "count": [1, 3], "weight": 15 },
+      { "item": "minecraft:flint", "count": [1, 2], "weight": 10 },
+      { "item": "minecraft:feather", "count": [1, 2], "weight": 10 }
+    ] },
+    "parts_low": { "entries": [
+      { "item": "minecraft:iron_ingot", "count": [1, 2], "weight": 40 },
+      { "item": "minecraft:string", "count": [1, 3], "weight": 15 },
+      { "item": "minecraft:leather", "count": [1, 2], "weight": 15 },
+      { "item": "minecraft:raw_copper", "count": [2, 4], "weight": 10 },
+      { "item": "minecraft:gold_nugget", "count": [2, 4], "weight": 10 },
+      { "item": "minecraft:coal", "count": [2, 4], "weight": 10 }
+    ] },
+    "parts_mid": { "entries": [
+      { "item": "minecraft:iron_ingot", "count": [2, 4], "weight": 60 },
+      { "item": "minecraft:gold_ingot", "count": [1, 2], "weight": 35 },
+      { "item": "minecraft:diamond", "weight": 5 }
+    ] },
+    "parts_high": { "entries": [
+      { "item": "minecraft:iron_ingot", "count": [3, 6], "weight": 35 },
+      { "item": "minecraft:gold_ingot", "count": [2, 4], "weight": 35 },
+      { "item": "minecraft:diamond", "count": [1, 2], "weight": 30 }
+    ] },
+    "parts_boss": { "pick": "all", "entries": [
+      { "item": "minecraft:diamond", "count": [2, 4] },
+      { "item": "minecraft:netherite_scrap", "count": [1, 2], "chance": 0.25 }
+    ] },
+
+    // a kill: arrows, food, parts
+    "weak": { "pick": "all", "entries": [
+      { "table": "arrows_few", "chance": 0.30, "looting": true }, { "table": "food_small", "chance": 0.35, "looting": true }, { "table": "parts_weak", "chance": 0.35, "looting": true } ] },
+    "weak_undead": { "pick": "all", "entries": [
+      { "table": "arrows_few", "chance": 0.30, "looting": true }, { "table": "food_small_undead", "chance": 0.35, "looting": true }, { "table": "parts_weak", "chance": 0.35, "looting": true } ] },
+    "low": { "pick": "all", "entries": [
+      { "table": "arrows_some", "chance": 0.45, "looting": true }, { "table": "food_medium", "chance": 0.45, "looting": true }, { "table": "parts_low", "chance": 0.45, "looting": true } ] },
+    "low_undead": { "pick": "all", "entries": [
+      { "table": "arrows_some", "chance": 0.45, "looting": true }, { "table": "food_medium_undead", "chance": 0.45, "looting": true }, { "table": "parts_low", "chance": 0.45, "looting": true } ] },
+    "mid": { "pick": "all", "entries": [
+      { "table": "arrows_some", "chance": 0.45, "looting": true }, { "table": "food_large", "chance": 0.55, "looting": true }, { "table": "parts_mid", "chance": 0.45, "looting": true } ] },
+    "mid_undead": { "pick": "all", "entries": [
+      { "table": "arrows_some", "chance": 0.45, "looting": true }, { "table": "food_large_undead", "chance": 0.55, "looting": true }, { "table": "parts_mid", "chance": 0.45, "looting": true } ] },
+    "high": { "pick": "all", "entries": [
+      { "table": "arrows_many" }, { "table": "food_great" }, { "table": "parts_high" } ] },
+    "boss": { "pick": "all", "entries": [
+      { "table": "arrows_many" }, { "table": "food_boss" }, { "table": "parts_boss" } ] },
+
+    // a WAD's own weapon or ammo
+    "salvage_other": { "entries": [
+      { "item": "minecraft:iron_nugget", "count": [4, 8], "weight": 19 },
+      { "item": "minecraft:gunpowder", "count": [1, 3], "weight": 19 },
+      { "item": "minecraft:redstone", "count": [2, 5], "weight": 19 },
+      { "item": "minecraft:coal", "count": [2, 4], "weight": 18 },
+      { "item": "minecraft:iron_ingot", "count": [1, 2], "weight": 5 },
+      { "item": "minecraft:gold_nugget", "count": [3, 6], "weight": 5 },
+      { "item": "minecraft:glowstone_dust", "count": [1, 3], "weight": 5 },
+      { "item": "minecraft:lapis_lazuli", "count": [2, 4], "weight": 5 },
+      { "item": "minecraft:gold_ingot", "count": [1, 2], "weight": 5 }
+    ] }
+  },
+
+  // 4. MINING: the first rule that takes a surface. "texture": a wall's or a flat's name, * ? [1-3].
+  // "block": what it breaks as. "bulk": every mine. "finds": by find_chance.
+  "mining": [
+    { "texture": ["NUKAGE*", "FWATER*", "SWATER*", "LAVA*", "BLOOD*", "SLIME*", "BFALL*", "SFALL*"], "mineable": false },
+    { "texture": "*", "block": "minecraft:stone", "bulk": "rubble", "finds": "finds" }
+  ],
+
+  // 5. MONSTERS: the first rule that takes a monster. "monster": DOOM's own, as DOOM made it.
+  // A WAD's go by "doomednum", "sprite" or "health".
+  "monsters": [
+    { "monster": ["zombieman", "shotgun_guy"], "xp": 3, "table": "weak_undead" },
+    { "monster": ["imp", "wolfenstein_ss"], "xp": 3, "table": "weak" },
+    { "monster": ["chaingunner"], "xp": 5, "table": "low_undead" },
+    { "monster": ["demon", "spectre", "commander_keen"], "xp": 5, "table": "low" },
+    { "monster": ["lost_soul"], "xp": 1, "drops": [ { "item": "minecraft:bone", "chance": 0.10 } ] },
+    { "monster": ["revenant"], "xp": 10, "table": "mid_undead" },
+    { "monster": ["cacodemon", "pain_elemental", "hell_knight", "arachnotron", "mancubus"], "xp": 10, "table": "mid" },
+    { "monster": ["arch_vile", "baron_of_hell"], "xp": 20, "table": "high" },
+    { "monster": ["cyberdemon", "spider_mastermind"], "xp": 50, "table": "boss" },
+
+    { "health": [0, 99], "xp": 3, "table": "weak" },
+    { "health": [100, 299], "xp": 5, "table": "low" },
+    { "health": [300, 699], "xp": 10, "table": "mid" },
+    { "health": [700, 2999], "xp": 20, "table": "high" },
+    { "health": [3000, 1000000], "xp": 50, "table": "boss" }
+  ],
+
+  // 6. PICKUPS: DOOM's weapons and ammo. They count as finds.
+  "pickups": [
+    { "pickup": "clip", "drops": [ { "item": "minecraft:iron_nugget", "count": [2, 4] } ] },
+    { "pickup": "box_of_bullets", "drops": [ { "item": "minecraft:iron_nugget", "count": [6, 9] }, { "item": "minecraft:gunpowder" } ] },
+    { "pickup": "shells", "drops": [ { "item": "minecraft:gunpowder" }, { "item": "minecraft:iron_nugget", "count": [1, 2] } ] },
+    { "pickup": "box_of_shells", "drops": [ { "item": "minecraft:gunpowder", "count": [3, 5] }, { "item": "minecraft:iron_nugget", "count": [3, 5] } ] },
+    { "pickup": "rocket", "drops": [ { "item": "minecraft:gunpowder", "count": [1, 2] }, { "item": "minecraft:iron_nugget", "count": 2 } ] },
+    { "pickup": "box_of_rockets", "drops": [ { "item": "minecraft:tnt" }, { "item": "minecraft:gunpowder", "count": [2, 4] }, { "item": "minecraft:iron_ingot" } ] },
+    { "pickup": "cell", "drops": [ { "item": "minecraft:redstone", "count": [2, 4] } ] },
+    { "pickup": "cell_pack", "drops": [ { "item": "minecraft:redstone", "count": [8, 12] }, { "item": "minecraft:glowstone_dust", "count": [2, 4] } ] },
+    { "pickup": "backpack", "drops": [ { "item": "minecraft:leather", "count": [3, 5] }, { "item": "minecraft:string", "count": [2, 4] } ] },
+    { "pickup": "chainsaw", "drops": [ { "item": "minecraft:iron_ingot", "count": 3 }, { "item": "minecraft:iron_chain", "count": [1, 2] } ] },
+    { "pickup": "shotgun", "drops": [ { "item": "minecraft:iron_ingot", "count": [2, 3] }, { "item": "minecraft:gunpowder", "count": [1, 2] }, { "item": "minecraft:oak_planks", "count": [2, 4] } ] },
+    { "pickup": "super_shotgun", "drops": [ { "item": "minecraft:iron_ingot", "count": [4, 5] }, { "item": "minecraft:gunpowder", "count": [2, 3] }, { "item": "minecraft:oak_planks", "count": [2, 3] } ] },
+    { "pickup": "chaingun", "drops": [ { "item": "minecraft:iron_ingot", "count": [5, 6] }, { "item": "minecraft:redstone", "count": 2 }, { "item": "minecraft:gunpowder", "count": 2 } ] },
+    { "pickup": "rocket_launcher", "drops": [ { "item": "minecraft:iron_ingot", "count": 6 }, { "item": "minecraft:tnt", "count": [1, 2] }, { "item": "minecraft:redstone", "count": 2 } ] },
+    { "pickup": "plasma_rifle", "drops": [ { "item": "minecraft:gold_ingot", "count": [3, 4] }, { "item": "minecraft:redstone", "count": [6, 8] }, { "item": "minecraft:glowstone_dust", "count": 3 }, { "item": "minecraft:quartz", "count": 2 } ] },
+    { "pickup": "bfg9000", "drops": [ { "item": "minecraft:diamond", "count": [2, 3] }, { "item": "minecraft:gold_ingot", "count": 4 }, { "item": "minecraft:emerald" }, { "item": "minecraft:redstone_block" } ] },
+    { "pickup": "other_ammo", "table": "salvage_other" },
+    { "pickup": "other_weapon", "drops": [ { "table": "salvage_other" }, { "table": "salvage_other" } ] }
+  ],
+
+  // 7. TREES
+  "trees": [
+    { "tree": "big_tree", "drops": [ { "item": "minecraft:oak_log", "count": [3, 5] }, { "item": "minecraft:stick", "count": [0, 2] } ] },
+    { "tree": "burnt_tree", "drops": [ { "item": "minecraft:oak_log", "count": [1, 3] }, { "item": "minecraft:charcoal", "count": [1, 2] } ] }
+  ],
+
+  // 8. LEVEL END
+  "level_end": {
+    "levels": { "kills": 4, "items": 2, "secrets": 4, "par": 2 },   // levels a score line pays at 100%
+    "rewards": [   // items, for every rule that is met
+      { "kills": 100, "drops": [ { "item": "minecraft:golden_apple" } ] },
+      { "items": 100, "drops": [ { "item": "minecraft:iron_ingot", "count": [2, 4] } ] },
+      { "secrets": 100, "drops": [ { "item": "minecraft:diamond" } ] },
+      { "par": true, "drops": [ { "item": "minecraft:arrow", "count": [12, 16] } ] }
+    ]
+  },
+
+  // 9. ALTAR
+  "altar": {
+    "open": true,
+    "price": 2,               // levels for each level of an enchantment
+    "prices": { "minecraft:mending": 15, "minecraft:infinity": 15 },   // an enchantment's own
+    "never": [],              // not sold
+    "most": {},               // a lower top level: { "minecraft:sharpness": 3 }
+    "repair": 4,              // levels for a thing worn out whole; 0: none
+    "ranks": {
+      "price": 3,             // levels for each rank
+      "most": 6,
+      "vitality": 25,         // health a rank adds
+      "plating": 50           // armour a rank adds
+    }
+  },
+
+  // 10. PACTS: a card holds for the next level.
+  // "burden": the words of RULES. "gift": a kind of drop or "xp" times a number, "looting" or "fortune" plus levels.
+  // "levels": times that level's end.
+  "pacts": {
+    "dealt": 3,               // 0 to 3
+    "deck": ["swift_horde", "thick_hides", "long_night", "lean_times", "echoes", "glass_jaw"],
+    "cards": {
+      "swift_horde": { "name": "SWIFT HORDE", "sprite": ["TROOA1"], "lines": ["FAST FOES", "ARROWS X2"],
+        "burden": { "fast_monsters": true }, "gift": { "arrows": 2 }, "levels": 1.5 },
+      "thick_hides": { "name": "THICK HIDES", "sprite": ["BOSSA1", "TROOA1"], "lines": ["TOUGH FOES", "FOOD X2"],
+        "burden": { "monster_health": 1.5 }, "gift": { "food": 2 }, "levels": 1.5 },
+      "long_night": { "name": "LONG NIGHT", "sprite": ["SKULA1"], "lines": ["DARK HALLS", "FINDS X2"],
+        "burden": { "light": 0.667 }, "gift": { "finds": 2 }, "levels": 1.3 },
+      "lean_times": { "name": "LEAN TIMES", "sprite": ["MEDIA0"], "lines": ["WEAK HEALS", "FINDS X2"],
+        "burden": { "healing": 0.5 }, "gift": { "finds": 2 }, "levels": 1.4 },
+      "echoes": { "name": "ECHOES", "sprite": ["VILEA1", "SARGA1"], "lines": ["DEAD RISE", "ORBS X2"],
+        "burden": { "rise": { "chance": 0.375, "after": 4, "times": 1 } }, "gift": { "xp": 2 }, "levels": 1.6 },
+      "glass_jaw": { "name": "GLASS JAW", "sprite": ["SKELA1", "POSSA1"], "lines": ["HARD HITS", "LOOTING +1"],
+        "burden": { "damage_taken": 1.5 }, "gift": { "looting": 1 }, "levels": 1.6 }
+    }
+  },
+
+  // 11. RULES: Steve against DOOM
+  "rules": {
+    "damage_taken": 1.0,
+    "damage_dealt": 1.0,
+    "healing": 1.0,           // DOOM's health pickups
+    "monster_health": 1.0,
+    "fast_monsters": false,
+    "light": 1.0,
+    "rise": { "chance": 0.0, "after": 4, "times": 1 },   // a killed monster rises: how often, seconds later, how many times
+    "hand_mining": 1.5        // seconds by bare hand
+  },
+
+  // 12. CASES: parts for some maps or skills, in order:
+  // { "when": { "map": ["MAP30"], "skill": [4, 5] }, "pacts": { "dealt": 0 }, "rules": { "damage_taken": 0.75 } }
+  "cases": []
+}

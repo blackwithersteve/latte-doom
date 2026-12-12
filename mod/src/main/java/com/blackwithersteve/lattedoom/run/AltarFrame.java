@@ -1,5 +1,6 @@
 package com.blackwithersteve.lattedoom.run;
 
+import com.blackwithersteve.lattedoom.picker.DoomCanvas;
 import com.blackwithersteve.lattedoom.picker.PickerArt;
 
 import java.util.List;

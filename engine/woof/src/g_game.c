@@ -3377,8 +3377,10 @@ void G_Ticker(void)
   // we do not need to stop if a menu is pulled up during netgames.
 
 #ifdef LATTE_LIB
-  extern boolean latte_console_down; // LATTE: the console keeps the menu's basetic
-  const boolean latte_menu_pause = menuactive || latte_console_down;
+  extern boolean latte_console_down; // LATTE: the console keeps the menu's basetic, and so does the host's pause
+  extern boolean latte_host_pause_latch(void);
+  const boolean latte_host_pause = latte_host_pause_latch();
+  const boolean latte_menu_pause = menuactive || latte_console_down || latte_host_pause;
 #else
   const boolean latte_menu_pause = menuactive;
 #endif
@@ -3454,7 +3456,7 @@ void G_Ticker(void)
         ++playback_tic;
 #ifdef LATTE_LIB
       extern void latte_replay_read(void);
-      latte_replay_read(); // LATTE: a Latte replay's Steve for the tic just read
+      latte_replay_read(); // LATTE: a Latte replay's sum for the tic just read
 #endif
 
       HU_UpdateCommandHistory(&players[displayplayer].cmd);

@@ -1,27 +1,32 @@
 package com.blackwithersteve.lattedoom.run;
 
+import com.blackwithersteve.lattedoom.config.SteveLevel;
+import com.blackwithersteve.lattedoom.picker.DoomCanvas;
+
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 
 public final class Pact {
     public static final int CARDS = 0, NONE = 1, TAKE = 2;
-    public static final int CARD_X = 12, CARD_STEP = 102, CARD_W = 92, CARD_Y0 = 44, CARD_Y1 = 166, BUTTON_Y = 182;
+    public static final int CARD_STEP = 102, CARD_W = 92, CARD_Y0 = 44, CARD_Y1 = 166, BUTTON_Y = 182;
     static final int[] NONE_X = {6, 92}, TAKE_X = {252, 314};
 
     public enum Key { UP, DOWN, LEFT, RIGHT, ENTER, BACK }
 
-    // id: LATTE_PACT_*; shown by the first of its sprites the WAD has
+    // id: the engine's number, over 0; a line may be null; shown by its first sprite the WAD has
     public record Card(int id, String name, String burden, String gift, String xp, String... sprites) {
     }
 
-    public static final List<Card> DECK = List.of(new Card(1, "SWIFT HORDE", "FAST FOES", "ARROWS X2", "XP X1.5", "TROOA1"),
-        new Card(2, "THICK HIDES", "TOUGH FOES", "FOOD X2", "XP X1.5", "BOSSA1", "TROOA1"),
-        new Card(3, "LONG NIGHT", "DARK HALLS", "FINDS X2", "XP X1.3", "SKULA1"),
-        new Card(4, "LEAN TIMES", "WEAK HEALS", "FINDS X2", "XP X1.4", "MEDIA0"),
-        new Card(5, "ECHOES", "DEAD RISE", "ORBS X2", "XP X1.6", "VILEA1", "SARGA1"),
-        new Card(6, "GLASS JAW", "HARD HITS", "LOOTING +1", "XP X1.6", "SKELA1", "POSSA1"));
+    public static Card card(int id, SteveLevel.Card c) {
+        return new Card(id, c.name.toUpperCase(Locale.ROOT), c.lines.isEmpty() ? null : c.lines.get(0).toUpperCase(Locale.ROOT),
+            c.lines.size() < 2 ? null : c.lines.get(1).toUpperCase(Locale.ROOT), c.levels == 1 ? null : "XP X" + SteveLevel.plain(c.levels),
+            c.sprites.toArray(String[]::new));
+    }
 
     private final List<Card> hand;
     private int chosen, focus = CARDS;
@@ -32,12 +37,16 @@ public final class Pact {
         this.hand = hand;
     }
 
-    public static List<Card> deal(Random r) {
-        final List<Card> d = new ArrayList<>(DECK);
-        java.util.Collections.shuffle(d, r);
-        final List<Card> three = new ArrayList<>(d.subList(0, 3));
-        three.sort((a, b) -> Integer.compare(a.id(), b.id()));
-        return three;
+    public static List<Card> deal(List<Card> deck, int dealt, Random r) {
+        final List<Card> d = new ArrayList<>(deck);
+        Collections.shuffle(d, r);
+        final List<Card> hand = new ArrayList<>(d.subList(0, Math.max(0, Math.min(3, Math.min(dealt, d.size())))));
+        hand.sort(Comparator.comparingInt(deck::indexOf));
+        return hand;
+    }
+
+    public static int cardX(int i, int cards) {
+        return (DoomCanvas.W - cards * CARD_W - (cards - 1) * (CARD_STEP - CARD_W)) / 2 + i * CARD_STEP;
     }
 
     public List<Card> hand() {
@@ -82,20 +91,14 @@ public final class Pact {
             }
             case DOWN -> focus = focus == CARDS ? TAKE : focus;
             case UP -> focus = CARDS;
-            case ENTER -> {
-                if (focus == NONE) {
-                    taken = 0;
-                } else {
-                    taken = hand.get(chosen).id();
-                }
-            }
+            case ENTER -> taken = focus == NONE || hand.isEmpty() ? 0 : hand.get(chosen).id();
             case BACK -> back = true;
         }
     }
 
     private int cardAt(double x, double y) {
         for (int i = 0; i < hand.size(); i++) {
-            final int x0 = CARD_X + i * CARD_STEP;
+            final int x0 = cardX(i, hand.size());
             if (x >= x0 && x < x0 + CARD_W && y >= CARD_Y0 && y < CARD_Y1) {
                 return i;
             }
@@ -132,7 +135,7 @@ public final class Pact {
             taken = 0;
         } else if (on(TAKE_X, x, y)) {
             focus = TAKE;
-            taken = hand.get(chosen).id();
+            taken = hand.isEmpty() ? 0 : hand.get(chosen).id();
         }
     }
 

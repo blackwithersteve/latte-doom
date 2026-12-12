@@ -103,7 +103,7 @@ void latte_demo_apply(void)
     }
 }
 
-static int Width(const char *s)
+int latte_text_width(const char *s)
 {
     int w = 0;
     for (; *s; s++)
@@ -114,8 +114,7 @@ static int Width(const char *s)
     return w;
 }
 
-// x across the whole screen, as V_FillRect takes it
-static int Text(int x, int y, byte *cr, const char *s)
+void latte_text(int x, int y, byte *cr, const char *s)
 {
     for (; *s; s++)
     {
@@ -125,10 +124,9 @@ static int Text(int x, int y, byte *cr, const char *s)
             x += 4;
             continue;
         }
-        V_DrawPatchTranslated(x - video.deltaw, y, hu_font[c], cr);
+        V_DrawPatchTranslated(x, y, hu_font[c], cr);
         x += SHORT(hu_font[c]->width);
     }
-    return x;
 }
 
 static void Clock(char *out, size_t size, int tics)
@@ -156,7 +154,8 @@ void latte_demo_bar_draw(void)
         return;
     }
     extern int latte_bare_view;
-    const int w = video.unscaledw, y0 = (st_height && !(latte_bare_view & 8) ? ST_Y : SCREENHEIGHT) - 20;
+    // x across the whole screen, as V_FillRect takes it; a patch's x starts at left
+    const int w = video.unscaledw, left = -video.deltaw, y0 = (st_height && !(latte_bare_view & 8) ? ST_Y : SCREENHEIGHT) - 20;
     byte *const pal = W_CacheLumpName("PLAYPAL", PU_CACHE);
     V_ShadeRect(0, y0, w, 18);
 
@@ -176,8 +175,8 @@ void latte_demo_bar_draw(void)
         M_snprintf(speed_text, sizeof(speed_text), "%d.%02dX", last_speed / 100, last_speed % 100);
     }
     M_snprintf(right, sizeof(right), "%s  %s / %s  %s", MapName(gameepisode, gamemap), now, total, speed_text);
-    Text(6, y0 + 3, cr_gold, name);
-    Text(w - 6 - Width(right), y0 + 3, cr_white, right);
+    latte_text(left + 6, y0 + 3, cr_gold, name);
+    latte_text(left + w - 6 - latte_text_width(right), y0 + 3, cr_white, right);
 
     V_FillRect(6, y0 + 13, w - 12, 2, I_GetNearestColor(pal, 60, 60, 60));
     if (playback_totaltics > 0)
@@ -187,5 +186,5 @@ void latte_demo_bar_draw(void)
     }
 
     V_ShadeRect(w - 42, 4, 38, 12);
-    Text(w - 42 + (38 - Width("DEMO")) / 2, 7, cr_white, "DEMO");
+    latte_text(left + w - 42 + (38 - latte_text_width("DEMO")) / 2, 7, cr_white, "DEMO");
 }

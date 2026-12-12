@@ -1,5 +1,7 @@
 package com.blackwithersteve.lattedoom;
 
+import com.blackwithersteve.lattedoom.config.SteveConfig;
+import com.blackwithersteve.lattedoom.config.SteveLevel;
 import com.blackwithersteve.lattedoom.engine.Lerp;
 import com.blackwithersteve.lattedoom.engine.Snapshot;
 import com.blackwithersteve.lattedoom.engine.WoofEngine;
@@ -7,7 +9,6 @@ import com.blackwithersteve.lattedoom.engine.WoofNative;
 import com.blackwithersteve.lattedoom.scene.FreeCamera;
 import com.blackwithersteve.lattedoom.scene.SceneBuilder;
 import com.blackwithersteve.lattedoom.scene.View;
-import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelTerrainRenderContext;
@@ -24,7 +25,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Matrix4f;
 
 import java.util.UUID;
 
@@ -37,7 +37,6 @@ final class SteveMode {
     private static boolean menuHold;
     private static boolean overlay;
     private static boolean relightTold;
-    private static final Matrix4f MAP_TO_WORLD = new Matrix4f().set(FreeCamera.mapToWorld());
     // called on the server thread; the engine is the client thread's
     private static final SteveVitals.Doom MEND = (epoch, kind, amount) -> Minecraft.getInstance().execute(() -> {
         final WoofEngine eng = Woof.engine();
@@ -49,7 +48,7 @@ final class SteveMode {
     static String enter(WoofEngine engine) {
         final LocalPlayer p = Minecraft.getInstance().player;
         final Snapshot snap = engine.snapshot();
-        final String why = refusal(engine, snap);
+        final String why = refusal(snap);
         if (why != null) {
             return why;
         }
@@ -77,15 +76,15 @@ final class SteveMode {
     }
 
     static String refusal(WoofEngine engine) {
-        return refusal(engine, engine.snapshot());
+        return refusal(engine.snapshot());
     }
 
-    private static String refusal(WoofEngine engine, Snapshot snap) {
+    private static String refusal(Snapshot snap) {
         final Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || snap == null || snap.gamestate != Snapshot.GS_LEVEL) {
             return "no level is running";
         }
-        if (snap.demoRecording && engine.nativeApi().get(WoofNative.REPLAY_RECORDING) == 0) {
+        if (snap.demoRecording) {
             return "the marine is recording a demo";
         }
         if (snap.demoPlayback) {
@@ -200,17 +199,7 @@ final class SteveMode {
             || cam.viewRotationMatrix == null) {
             return;
         }
-        final RenderTarget main = ctx.gameRenderer().mainRenderTarget();
-        final int levelH = snap.videoHeight > 0 && snap.videoHeight < main.height ? snap.videoHeight : main.height;
-        final int levelW = levelH == main.height ? main.width : Math.max(1, (int) Math.round(main.width * (double) levelH / main.height));
-        final double vfov = Math.toDegrees(2 * Math.atan(1 / Math.max(1e-3, Math.abs(cam.projectionMatrix.m11()))));
-        final View view = FreeCamera.view(Steve.anchor(), cam.pos.x, cam.pos.y, cam.pos.z, cam.yRot, cam.xRot, vfov, levelW, levelH,
-            snap.projection / 65536.0);
-        final Matrix4f clip = new Matrix4f(cam.projectionMatrix).mul(cam.viewRotationMatrix).mul(MAP_TO_WORLD);
-        final boolean drawn = pass.renderInWorld(view, clip, main.getColorTextureView(), main.getDepthTextureView(), main.width, main.height,
-            levelW, levelH, LevelWorld.is(mc.level), pin, false);
-        engine.levelShown(mc.getFrameTimeNs(), drawn ? snap.videoHeight : 0);
-        if (!drawn && pass.inWorldFailure() != null) {
+        if (!pass.renderInWorld(ctx, Steve.anchor(), snap, pin, false) && pass.inWorldFailure() != null) {
             overlay = true;
             Latte.chat("drawing inside the world failed (" + pass.inWorldFailure() + "); the level is drawn over the world instead");
         }
@@ -276,6 +265,8 @@ final class SteveMode {
             return;
         }
         SteveRun.tick(mc, engine, snap);
+        final boolean paused = Steve.on() && mc.isPaused();
+        engine.nativeApi().postHostPause(paused);
         final boolean menu = Steve.on() && snap.menuActive;
         if (menu || snap.gamestate != Snapshot.GS_LEVEL || snap.demoPlayback || engine.scene() == null
             || engine.scene().level().epoch != snap.epoch) {
@@ -292,9 +283,13 @@ final class SteveMode {
                 menuHold = false;
                 Voidworld.clearLevel(mc);
             }
-            p.setPos(holdX, holdY, holdZ);
-            p.setDeltaMovement(Vec3.ZERO);
-            p.resetFallDistance();
+            if (Steve.on()) {
+                SteveMove.settle(p);
+            } else {
+                p.setPos(holdX, holdY, holdZ);
+                p.setDeltaMovement(Vec3.ZERO);
+                p.resetFallDistance();
+            }
             SteveMove.postButtons(menu ? new SteveMove.LocalPlayerKeys(false, false) : keys, snap.gamestate != Snapshot.GS_LEVEL);
             if (snap.gamestate == Snapshot.GS_LEVEL && !snap.demoPlayback) {
                 vitals(mc, snap);
@@ -302,6 +297,9 @@ final class SteveMode {
             return;
         }
         holding = false;
+        if (paused) {
+            return;
+        }
         if (snap.epoch != Steve.anchorEpoch()) {
             pin(p, snap);
         }
@@ -345,6 +343,7 @@ final class SteveMode {
             final int kind = ev[i], v = ev[i + 1], w = ev[i + 2];
             final double x = Steve.anchor().worldX(ev[i + 3] / 65536.0), y = Steve.anchor().worldY(ev[i + 5] / 65536.0);
             final double z = Steve.anchor().worldZ(ev[i + 4] / 65536.0);
+            final SteveLevel.Monster monster = kind == WoofNative.HOST_EVENT_KILL ? monster(eng, v, w) : null;
             server.execute(() -> {
                 final ServerPlayer sp = server.getPlayerList().getPlayer(id);
                 if (sp == null || !sp.level().dimension().equals(LevelWorld.KEY)) {
@@ -352,7 +351,7 @@ final class SteveMode {
                 }
                 switch (kind) {
                     case WoofNative.HOST_EVENT_PICKUP -> SteveSpoils.salvage(sp, v, (w & 1) != 0, (w & 2) != 0, x, y, z);
-                    case WoofNative.HOST_EVENT_KILL -> SteveSpoils.killed(sp, v, w, x, y, z);
+                    case WoofNative.HOST_EVENT_KILL -> SteveSpoils.killed(sp, monster, x, y, z);
                     case WoofNative.HOST_EVENT_BLOCKED -> SteveSpoils.blocked(sp, v);
                     case WoofNative.HOST_EVENT_STRUCK -> SteveGuard.wear(sp, v, w);
                     case WoofNative.HOST_EVENT_FELLED -> SteveSpoils.felled(sp, v, x, y, z);
@@ -363,7 +362,19 @@ final class SteveMode {
         }
     }
 
-    static void voices(Minecraft mc, int[] ev, double x, double y, double z) {
+    private static SteveLevel.Monster monster(WoofEngine eng, int type, int health) {
+        final int[] info = eng.thingInfo(type);
+        if (info == null) {
+            return new SteveLevel.Monster(null, health, -1, null);
+        }
+        final StringBuilder sprite = new StringBuilder();
+        for (int i = 0; i < 4 && (info[2] >> (8 * i) & 0xff) != 0; i++) {
+            sprite.append((char) (info[2] >> (8 * i) & 0xff));
+        }
+        return SteveConfig.monster(type, info[0], info[1], sprite.toString());
+    }
+
+    private static void voices(Minecraft mc, int[] ev, double x, double y, double z) {
         if (mc.level == null) {
             return;
         }

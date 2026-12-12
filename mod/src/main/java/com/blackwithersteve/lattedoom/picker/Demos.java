@@ -24,7 +24,7 @@ public final class Demos {
     public record Entry(DemoFile demo, WadFile game, List<WadFile> files, List<WadFile> patches, List<String> missing, boolean picked,
                         boolean blocked) {
         public boolean watchable() {
-            return demo.valid() && game != null && missing.isEmpty() && !blocked;
+            return demo.valid() && !demo.steve() && game != null && missing.isEmpty() && !blocked;
         }
 
         public String key() {
@@ -111,7 +111,7 @@ public final class Demos {
         out.add(to);
     }
 
-    private static long modified(Path p) {
+    public static long modified(Path p) {
         try {
             return Files.getLastModifiedTime(p).toMillis();
         } catch (IOException e) {

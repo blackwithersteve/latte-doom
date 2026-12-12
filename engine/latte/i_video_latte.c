@@ -288,13 +288,14 @@ int latte_demo_recording = 1;
 boolean latte_sprites_face_eye = false;
 boolean latte_extras = true;
 int latte_lighting = 1;
-int latte_ambient_occlusion = 1;
-int latte_bloom = 1;
+int latte_ambient_occlusion = 2;
+int latte_bloom = 2;
 int latte_dynamic_lights = 1;
 int latte_light_level = 10;
-int latte_light_reach = 1;
+int latte_light_reach = 3;
 int latte_light_reach_custom = 30;
-static const int light_reaches[] = {7, 10, 15, 20};
+static boolean latte_light_reach_extreme;
+static const int light_reaches[] = {7, 10, 15, 20, 30};
 boolean latte_light_shadows = false;
 boolean latte_sky_fade = true;
 int latte_sprite_clipping = 1;
@@ -305,7 +306,7 @@ int latte_hardware_get(int what)
         : what == LATTE_EXTRAS ? latte_extras : what == LATTE_LIGHTING ? latte_lighting
         : what == LATTE_AMBIENT_OCCLUSION ? latte_ambient_occlusion : what == LATTE_BLOOM ? latte_bloom
         : what == LATTE_DYNAMIC_LIGHTS ? latte_light_level : what == LATTE_SKY_FADE ? latte_sky_fade
-        : what == LATTE_LIGHT_REACH ? (latte_light_reach == 4 ? latte_light_reach_custom : light_reaches[latte_light_reach])
+        : what == LATTE_LIGHT_REACH ? (latte_light_reach == 5 ? latte_light_reach_custom : light_reaches[latte_light_reach])
         : what == LATTE_SPRITE_CLIPPING ? latte_sprite_clipping : what == LATTE_LIGHT_SHADOWS ? latte_light_shadows : 0;
 }
 
@@ -975,20 +976,25 @@ void I_ShutdownGraphics(void)
     }
 }
 
-static void ReadOldDynamicLights(void)
+static void ReadOldLights(void)
 {
-    if (latte_dynamic_lights != 1 && latte_light_level == 10 && latte_light_reach == 1)
+    if (latte_dynamic_lights != 1 && latte_light_level == 10 && latte_light_reach == 3)
     {
         latte_light_level = latte_dynamic_lights ? 20 : 0;
-        latte_light_reach = latte_dynamic_lights ? 2 : 1;
+        latte_light_reach = latte_dynamic_lights ? 2 : 3;
     }
     latte_dynamic_lights = 1;
+    if (!latte_light_reach_extreme && latte_light_reach == 4)
+    {
+        latte_light_reach = 5;
+    }
+    latte_light_reach_extreme = true;
 }
 
 void I_InitGraphics(void)
 {
     I_AtExit(I_ShutdownGraphics, true);
-    ReadOldDynamicLights();
+    ReadOldLights();
 
     I_InitVideoParms();
     ResetResolution(GetCurrentVideoHeight());
@@ -1031,17 +1037,19 @@ void I_BindVideoVariables(void)
                "The hardware renderer's extras (off: Woof's own picture)");
     M_BindNum("lighting", &latte_lighting, NULL, 1, 0, 2, ss_gen, wad_no,
               "Lighting (0 = Banded, Woof's; 1 = Smooth; 2 = Dithered)");
-    M_BindNum("ambient_occlusion", &latte_ambient_occlusion, NULL, 1, 0, 2, ss_gen, wad_no,
+    M_BindNum("ambient_occlusion", &latte_ambient_occlusion, NULL, 2, 0, 2, ss_gen, wad_no,
               "Ambient occlusion (0 = Off; 1 = Low; 2 = High)");
     M_BindNum("dynamic_lights", &latte_dynamic_lights, NULL, 1, 0, 2, ss_none, wad_no,
               "Dynamic lights as they were (0 = Off; 1 = On; 2 = Strong), read once into the two below");
     M_BindNum("dynamic_light_level", &latte_light_level, NULL, 10, 0, 40, ss_gen, wad_no,
               "Dynamic lights' strength in tenths (0 = Off; 10 = 1.0)");
-    M_BindNum("light_reach", &latte_light_reach, NULL, 1, 0, 4, ss_gen, wad_no,
-              "How far lights reach (0 = Low; 1 = Medium; 2 = High; 3 = Extra; 4 = Custom)");
+    M_BindNum("light_reach", &latte_light_reach, NULL, 3, 0, 5, ss_gen, wad_no,
+              "How far lights reach (0 = Low; 1 = Medium; 2 = High; 3 = Extra; 4 = Extreme; 5 = Custom)");
+    M_BindBool("light_reach_extreme", &latte_light_reach_extreme, NULL, false, ss_none, wad_no,
+               "light_reach has the numbers above (0 = older: its 4 was Custom, read once)");
     M_BindNum("light_reach_custom", &latte_light_reach_custom, NULL, 30, 5, 80, ss_gen, wad_no,
               "Custom light reach in tenths (5 = 0.5 to 80 = 8.0)");
-    M_BindNum("bloom", &latte_bloom, NULL, 1, 0, 2, ss_gen, wad_no,
+    M_BindNum("bloom", &latte_bloom, NULL, 2, 0, 2, ss_gen, wad_no,
               "Bloom (0 = Off; 1 = Low; 2 = High)");
     M_BindBool("light_shadows", &latte_light_shadows, NULL, false, ss_gen, wad_no,
                "Experimental: walls, closed doors and Minecraft's blocks cast the dynamic lights' shadows");

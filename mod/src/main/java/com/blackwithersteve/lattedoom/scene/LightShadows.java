@@ -15,13 +15,11 @@ public final class LightShadows {
     public static final int FULL = -1, SPAN = 2048;
     private static final double CELL = 128;
 
-    /** Minecraft's blocks: x0, y0, x1, y1, z0, z1 in map units, open sides y0 1, x1 2, y1 4, x0 8. */
+    // Minecraft's blocks: x0, y0, x1, y1, z0, z1 in map units, open sides y0 1, x1 2, y1 4, x0 8
     public static volatile float[] blocks = new float[0];
 
     private final LevelData level;
-    private final double gridX, gridY;
-    private final int gridW, gridH;
-    private final int[] cellFirst, cellLines;
+    private final LineGrid grid;
     private final int[] seen;
     private int stamp;
     private final ByteBuffer bytes = ByteBuffer.allocateDirect(ROWS * WIDTH * 4).order(ByteOrder.LITTLE_ENDIAN);
@@ -32,39 +30,7 @@ public final class LightShadows {
 
     public LightShadows(LevelData level) {
         this.level = level;
-        double x0 = Double.MAX_VALUE, y0 = Double.MAX_VALUE, x1 = -Double.MAX_VALUE, y1 = -Double.MAX_VALUE;
-        for (int v = 0; v < level.numVertices; v++) {
-            x0 = Math.min(x0, level.vertexX(v) / 65536.0);
-            y0 = Math.min(y0, level.vertexY(v) / 65536.0);
-            x1 = Math.max(x1, level.vertexX(v) / 65536.0);
-            y1 = Math.max(y1, level.vertexY(v) / 65536.0);
-        }
-        gridX = level.numVertices == 0 ? 0 : x0;
-        gridY = level.numVertices == 0 ? 0 : y0;
-        gridW = Math.max(1, (int) Math.ceil((x1 - gridX) / CELL) + 1);
-        gridH = Math.max(1, (int) Math.ceil((y1 - gridY) / CELL) + 1);
-        cellFirst = new int[gridW * gridH + 1];
-        for (int l = 0; l < level.numLines; l++) {
-            final int[] box = cells(l);
-            for (int cy = box[1]; cy <= box[3]; cy++) {
-                for (int cx = box[0]; cx <= box[2]; cx++) {
-                    cellFirst[cy * gridW + cx + 1]++;
-                }
-            }
-        }
-        for (int c = 0; c < gridW * gridH; c++) {
-            cellFirst[c + 1] += cellFirst[c];
-        }
-        cellLines = new int[cellFirst[gridW * gridH]];
-        final int[] at = Arrays.copyOf(cellFirst, gridW * gridH);
-        for (int l = 0; l < level.numLines; l++) {
-            final int[] box = cells(l);
-            for (int cy = box[1]; cy <= box[3]; cy++) {
-                for (int cx = box[0]; cx <= box[2]; cx++) {
-                    cellLines[at[cy * gridW + cx]++] = l;
-                }
-            }
-        }
+        grid = new LineGrid(level, CELL);
         seen = new int[level.numLines];
     }
 
@@ -72,29 +38,18 @@ public final class LightShadows {
         return level;
     }
 
-    private int[] cells(int l) {
-        final double ax = level.vertexX(level.lineV1(l)) / 65536.0, ay = level.vertexY(level.lineV1(l)) / 65536.0;
-        final double bx = level.vertexX(level.lineV2(l)) / 65536.0, by = level.vertexY(level.lineV2(l)) / 65536.0;
-        return new int[]{cell(Math.min(ax, bx) - gridX, gridW), cell(Math.min(ay, by) - gridY, gridH), cell(Math.max(ax, bx) - gridX, gridW),
-            cell(Math.max(ay, by) - gridY, gridH)};
-    }
-
-    private static int cell(double d, int n) {
-        return Math.max(0, Math.min(n - 1, (int) Math.floor(d / CELL)));
-    }
-
     public int collect(LightCollector lights, Snapshot snap, int frac, float reachScale, float[] mcBlocks) {
+        final int[] cellFirst = grid.first, cellLines = grid.lines;
         total = 0;
         for (int i = 0; i < lights.count; i++) {
             final double lx = lights.where[i * 3], ly = lights.where[i * 3 + 1], lz = lights.where[i * 3 + 2];
             final double reach = lights.place[i * 4 + 3] * reachScale;
             first[i] = total;
             stamp++;
-            final int cx0 = cell(lx - reach - gridX, gridW), cy0 = cell(ly - reach - gridY, gridH);
-            final int cx1 = cell(lx + reach - gridX, gridW), cy1 = cell(ly + reach - gridY, gridH);
+            final int cx0 = grid.col(lx - reach), cy0 = grid.row(ly - reach), cx1 = grid.col(lx + reach), cy1 = grid.row(ly + reach);
             for (int cy = cy0; cy <= cy1; cy++) {
                 for (int cx = cx0; cx <= cx1; cx++) {
-                    for (int k = cellFirst[cy * gridW + cx]; k < cellFirst[cy * gridW + cx + 1]; k++) {
+                    for (int k = cellFirst[cy * grid.w + cx]; k < cellFirst[cy * grid.w + cx + 1]; k++) {
                         final int l = cellLines[k];
                         if (seen[l] == stamp) {
                             continue;

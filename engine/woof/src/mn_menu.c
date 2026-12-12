@@ -2080,6 +2080,9 @@ static menuitem_t SetupMenu[] = {
     {1, "M_AUTO",   MN_Automap,     'a', "Automap",            SETUP_MENU_RECT(4)},
     {1, "M_WEAP",   MN_Weapons,     'w', "Weapons",            SETUP_MENU_RECT(5)},
     {1, "M_ENEM",   MN_Enemy,       'e', "Enemies",            SETUP_MENU_RECT(6)},
+#ifdef LATTE_LIB
+    {1, "M_STEVE",  MN_Steve,       't', "Steve",              SETUP_MENU_RECT(7), MF_OPTLUMP}, // LATTE: Steve's config
+#endif
 };
 
 /////////////////////////////
@@ -2117,7 +2120,11 @@ static menuitem_t Generic_Setup[] = {
 // with the main Setup screen.
 
 static menu_t SetupDef = {
+#ifdef LATTE_LIB
+    ss_comp + 2,   // LATTE: and Steve
+#else
     ss_comp + 1,   // number of Setup Menu items (Key Bindings, etc.)
+#endif
     &MainDef,      // menu to return to when BACKSPACE is hit on this menu
     SetupMenu,     // definition of items to show on the Setup Screen
     M_DrawSetup,   // program that draws the Setup Screen
@@ -2251,6 +2258,16 @@ static menu_t CustomSkillDef = {
     34, 5,              // x, y (skull drawn here)
 };
 
+#ifdef LATTE_LIB
+static menu_t SteveDef = { // LATTE: Steve's config
+    generic_setup_end,  // numitems
+    &SetupDef,          // prevMenu
+    Generic_Setup,      // menuitems
+    MN_DrawSteve,       // routine
+    34, 5,              // x, y (skull drawn here)
+};
+#endif
+
 void MN_SetNextMenuAlt(ss_types type)
 {
     static menu_t *setup_defs[] = {
@@ -2258,6 +2275,9 @@ void MN_SetNextMenuAlt(ss_types type)
         &EnemyDef,  &GeneralDef,   &CompatDef,    &SfxDef,
         &MidiDef,   &EqualizerDef, &PadAdvDef,    &GyroDef,
         &CustomSkillDef
+#ifdef LATTE_LIB
+        , &SteveDef // LATTE
+#endif
     };
 
     SetNextMenu(setup_defs[type]);
