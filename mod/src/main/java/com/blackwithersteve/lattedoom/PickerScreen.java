@@ -1,11 +1,13 @@
 package com.blackwithersteve.lattedoom;
 
+import com.blackwithersteve.lattedoom.coop.Listed;
 import com.blackwithersteve.lattedoom.picker.Demos;
 import com.blackwithersteve.lattedoom.picker.Picker;
 import com.blackwithersteve.lattedoom.picker.PickerArt;
 import com.blackwithersteve.lattedoom.picker.PickerFrame;
 import com.blackwithersteve.lattedoom.picker.Record;
 import com.blackwithersteve.lattedoom.wads.WadFile;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -20,16 +22,27 @@ final class PickerScreen extends FrameScreen {
     private PickerArt art;
     private WadFile artFor;
     private boolean artLooked;
+    private List<Listed> games;
 
     PickerScreen(Picker picker, boolean backToDoom) {
         super("WAD picker", "picker");
         this.picker = picker;
         this.backToDoom = backToDoom;
+        games = Coop.served() ? Coop.games() : List.of();
     }
 
     @Override
     public boolean isPauseScreen() {
         return true;
+    }
+
+    @Override
+    public void tick() {
+        final List<Listed> now = Coop.served() ? Coop.games() : List.of();
+        if (now != games) {
+            games = now;
+            Coop.shared(picker.library, now, picker::shared);
+        }
     }
 
     @Override
@@ -138,6 +151,12 @@ final class PickerScreen extends FrameScreen {
     private void act() {
         if (picker.wishNames() != null) {
             LatteDoomClient.playPicked(picker.wishNames(), List.of(), picker.wishSteve());
+            return;
+        }
+        final int join = picker.takeJoin();
+        if (join != 0) {
+            Minecraft.getInstance().gui.setScreen(null);
+            Coop.join(join, picker.wishSteve());
             return;
         }
         final Demos.Entry w = picker.takeWatch();

@@ -214,7 +214,9 @@ if(LATTE_LIB)
         "${LATTE_DIR}/latte_console.c" # LATTE: the console
         "${LATTE_DIR}/latte_demobar.c" # LATTE: the demo bar
         "${LATTE_DIR}/latte_replay.c" # LATTE: Latte replays
-        "${LATTE_DIR}/latte_run.c") # LATTE: Steve's run, the tally
+        "${LATTE_DIR}/latte_run.c" # LATTE: Steve's run, the tally
+        "${LATTE_DIR}/latte_coop.c" # LATTE: co-op
+        "${LATTE_DIR}/latte_look.c") # LATTE: the hand leads the tics
     add_library(woof SHARED ${WOOF_SOURCES})
     set_target_properties(woof PROPERTIES OUTPUT_NAME latte_doom PREFIX "")
     target_compile_definitions(woof PRIVATE LATTE_LIB)

@@ -49,9 +49,11 @@ extern int extra_level_brightness;
 int latte_level_epoch;
 
 extern int numtextures;
+extern boolean latte_host_steve(const player_t *player);
+void latte_look_state(int *out6);
 
 #define HDR 32
-#define DYN_HDR 33
+#define DYN_HDR 39
 
 static const vertex_t **extra_verts;
 static int num_extra, extra_cap, extra_epoch = -1;
@@ -389,6 +391,25 @@ int latte_export_names(char *buf, int cap)
 
 static int thing_names;
 
+static int ThinkersReady(void);
+
+// unnamed things get the next name; named: the last one given, -1 as it is. Returns the last
+int latte_thing_names(int named)
+{
+    if (named >= 0)
+    {
+        return thing_names = named;
+    }
+    for (thinker_t *th = ThinkersReady() ? thinkercap.next : &thinkercap; th != &thinkercap; th = th->next)
+    {
+        if (th->function.p1 == (actionf_p1)P_MobjThinker && !((mobj_t *)th)->latte_id)
+        {
+            ((mobj_t *)th)->latte_id = ++thing_names;
+        }
+    }
+    return thing_names;
+}
+
 static int ThinkersReady(void)
 {
     return thinkercap.next != NULL && thinkercap.prev != NULL;
@@ -611,6 +632,7 @@ int latte_export_dynamic(int *buf, int cap)
         const int q = viewwidth / 4;
         p[32] = viewwidth >= 4 && linearskyangle ? (int) llround(linearskyangle[q] / ((0.5 - q / (double) viewwidth) * 16384.0)) : 0;
     }
+    latte_look_state(p + 33);
     p += DYN_HDR;
 
     for (int i = 0; i < numsectors; i++)
@@ -665,6 +687,7 @@ int latte_export_dynamic(int *buf, int cap)
         p[15] = s->tint;
         p += SIDE_STRIDE;
     }
+    latte_thing_names(-1);
     int playerMobj[MAXPLAYERS];
     for (int i = 0; i < MAXPLAYERS; i++)
     {
@@ -678,10 +701,6 @@ int latte_export_dynamic(int *buf, int cap)
             continue;
         }
         mobj_t *m = (mobj_t *)th;
-        if (!m->latte_id)
-        {
-            m->latte_id = ++thing_names;
-        }
         p[0] = m->x;
         p[1] = m->y;
         p[2] = m->z;
@@ -734,7 +753,7 @@ int latte_export_dynamic(int *buf, int cap)
     {
         const player_t *pl = &players[i];
         memset(p, 0, PLAYER_STRIDE * sizeof(int));
-        p[0] = playeringame[i];
+        p[0] = playeringame[i] | (playeringame[i] && latte_host_steve(pl) ? 2 : 0);
         p[1] = playerMobj[i];
         p[2] = pl->viewz;
         p[3] = pl->oldviewz;

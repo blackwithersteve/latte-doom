@@ -1,3 +1,4 @@
+// Modified for Latte Doom in 2026; the changes are marked LATTE.
 //
 // Copyright(C) 1993-1996 Id Software, Inc.
 // Copyright(C) 2005-2014 Simon Howard
@@ -99,6 +100,32 @@ static boolean new_sync = true;
 
 static boolean local_playeringame[NET_MAXPLAYERS];
 
+#ifdef LATTE_LIB
+// LATTE: co-op's lockstep, its tics carried by the host
+extern boolean latte_coop;
+extern void latte_coop_made(const ticcmd_t *cmd, int tic);
+#define LATTE_COOP latte_coop
+
+void latte_coop_loop(int me, const boolean *ingame)
+{
+    localplayer = me;
+    memcpy(local_playeringame, ingame, sizeof(local_playeringame));
+}
+
+int latte_coop_recvtic(void)
+{
+    return recvtic;
+}
+
+// LATTE: a joiner's loop goes on at the tic of the game he took up
+void latte_coop_loop_at(int tic)
+{
+    recvtic = maketic = tic;
+}
+#else
+#define LATTE_COOP false
+#endif
+
 // Requested player class "sent" to the server on connect.
 // If we are only doing a single player game then this needs to be remembered
 // and saved in the game settings.
@@ -186,6 +213,13 @@ static boolean BuildNewTic(void)
     {
         NET_CL_SendTiccmd(&cmd, maketic);
     }
+#ifdef LATTE_LIB
+    latte_coop_made(&cmd, maketic); // LATTE: with the host's part; in co-op it comes back in a tic's set
+    if (latte_coop)
+    {
+        return true;
+    }
+#endif
 
     ticdata[maketic % BACKUPTICS].cmds[localplayer] = cmd;
     ticdata[maketic % BACKUPTICS].ingame[localplayer] = true;
@@ -282,7 +316,7 @@ void D_ReceiveTic(ticcmd_t *ticcmds, boolean *players_mask)
 
     for (i = 0; i < NET_MAXPLAYERS; ++i)
     {
-        if (!drone && i == localplayer)
+        if (!drone && i == localplayer && !LATTE_COOP) // LATTE: in co-op the set is the truth for us too
         {
             // This is us.  Don't overwrite it.
         }
@@ -543,7 +577,7 @@ boolean D_InitNetGame(net_connect_data_t *connect_data)
 
 boolean D_CheckNetConnect(void)
 {
-    return net_client_connected;
+    return net_client_connected || LATTE_COOP; // LATTE: co-op too leaves local options out of the game
 }
 
 void D_CheckNetPlaybackSkip(void)
@@ -583,6 +617,10 @@ static int GetLowTic(void)
 
     lowtic = maketic;
 
+    if (LATTE_COOP) // LATTE: co-op runs the tics the host brought
+    {
+        return recvtic;
+    }
     if (net_client_connected)
     {
         if (drone || recvtic < lowtic)
@@ -657,7 +695,7 @@ static boolean PlayersInGame(void)
     // If we are connected to a server, check if there are any players
     // in the game.
 
-    if (net_client_connected)
+    if (net_client_connected || LATTE_COOP) // LATTE: co-op's players
     {
         for (i = 0; i < NET_MAXPLAYERS; ++i)
         {
@@ -823,6 +861,13 @@ void TryRunTics(void)
         counts = 1;
     }
 
+#ifdef LATTE_LIB
+    if (latte_coop && lowtic < gametic / ticdup + counts)
+    {
+        return; // LATTE: the host's clock moves only between calls
+    }
+#endif
+
     // wait for new tics if needed
     while (!PlayersInGame() || lowtic < gametic / ticdup + counts)
     {
@@ -862,7 +907,7 @@ void TryRunTics(void)
 
         set = &ticdata[(gametic / ticdup) % BACKUPTICS];
 
-        if (!net_client_connected)
+        if (!net_client_connected && !LATTE_COOP) // LATTE: co-op's set is the others' too
         {
             SinglePlayerClear(set);
         }

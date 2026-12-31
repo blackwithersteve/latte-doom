@@ -30,6 +30,8 @@ public final class SceneBuilder {
     public static volatile boolean spritesFaceEye;
     public static volatile int spriteClipping;
     public static volatile boolean hideViewer;
+    // a bit each, for players whose body Minecraft draws
+    public int elsewhere;
 
     private final LevelData level;
     private final SpriteTable spriteTable;
@@ -305,7 +307,7 @@ public final class SceneBuilder {
             final int self = hideViewer ? pm : -1;
             jobCount = 0;
             for (int i = 0; i < snap.numMobjs; i++) {
-                if (i != self && shows(i)) {
+                if (i != self && shows(i) && (elsewhere == 0 || snap.mobjPlayer(i) < 0 || (elsewhere >> snap.mobjPlayer(i) & 1) == 0)) {
                     thing(i);
                 }
             }

@@ -189,7 +189,7 @@ public final class WoofScreen extends Screen implements DoomScreen {
         final WoofEngine.Pin pin = MarineView.frame() ? MarineView.pin() : engine.pin();
         final Snapshot snap = pin == null ? null : pin.snap();
         final WoofEngine.Frame f = engine.frame();
-        if (f == null) {
+        if (f == null || !engine.coopThere()) {
             worldUnderBlack(g);
             g.centeredText(this.font, "Booting Woof...", this.width / 2, this.height / 2, 0xFFFFFFFF);
             return;

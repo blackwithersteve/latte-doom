@@ -76,6 +76,8 @@ public final class WoofEngine {
     private final AtomicReference<int[]> runState = new AtomicReference<>(new int[WoofNative.RUN_INTS]);
     private Path iwad;
     private final ConcurrentLinkedQueue<int[]> hostEvents = new ConcurrentLinkedQueue<>();
+    private final ConcurrentLinkedQueue<WoofNative.SaveNote> saveNotes = new ConcurrentLinkedQueue<>();
+    private int notesSeen;
     private final ConcurrentHashMap<Integer, int[]> things = new ConcurrentHashMap<>();
     private boolean exportedThisTic;
     private long lastWipeNanos;
@@ -103,6 +105,101 @@ public final class WoofEngine {
         n = new WoofNative(library);
         art = new Art(n, lock);
         n.setFrameHook(this::wipeFrame);
+    }
+
+    private record CoopIn(boolean game, byte[] bytes) {}
+    // sets a step at the most, for one who comes from behind
+    private static final int COOP_MANY = 100, COOP_HASH = 35, COOP_EASE = 35;
+    private CoopLink coop;
+    private final ConcurrentLinkedQueue<CoopIn> coopIn = new ConcurrentLinkedQueue<>();
+    private CoopIn coopHeld;
+    private boolean coopBehind, coopTaken;
+    private int coopHashed, coopSpare, coopSteps;
+    private volatile boolean coopThere;
+    private volatile int coopLevel;
+
+    // before init. settings: null when it starts the game
+    public void coop(int me, byte[] settings, CoopLink link) {
+        coop = link;
+        coopBehind = settings != null;
+        n.coopBegin(me, settings == null ? 1 << me : me == 0 ? 2 : 1, settings);
+    }
+
+    public byte[] coopSettings() {
+        return n.coopSettings();
+    }
+
+    // in the server's order
+    public void coopHear(boolean game, byte[] bytes) {
+        coopIn.add(new CoopIn(game, bytes));
+    }
+
+    public boolean coopThere() {
+        return coop == null || coopThere;
+    }
+
+    // the same number in all its engines
+    public int coopLevel() {
+        return coopLevel;
+    }
+
+    // a set always lying ready is a tic too many between hand and game: then two
+    private void coopFeed() {
+        final int most = coopBehind ? COOP_MANY : coopSteps >= COOP_EASE && coopSpare > 0 ? Math.min(coopSpare + 1, 8) : 1;
+        if (coopSteps >= COOP_EASE) {
+            coopSteps = 0;
+            coopSpare = Integer.MAX_VALUE;
+        }
+        for (int i = 0; i < most; i++) {
+            final CoopIn in = coopHeld != null ? coopHeld : coopIn.poll();
+            coopHeld = null;
+            if (in == null) {
+                break;
+            }
+            if (in.game()) {
+                n.coopLoad(in.bytes());
+                coopBehind = coopTaken = true;
+                break;
+            }
+            if (n.coopPut(in.bytes()) == 1) {
+                coopHeld = in;
+                break;
+            }
+        }
+        coopSteps++;
+        coopSpare = Math.min(coopSpare, coopIn.size());
+    }
+
+    private void coopTell() {
+        for (byte[] r; (r = n.coopTake()) != null; ) {
+            coop.record(r);
+        }
+        final byte[] game = n.coopSaved();
+        if (game != null) {
+            coop.saved(game);
+        }
+        final int[] s = n.coopState();
+        coopLevel = s[3];
+        coopThere = s[1] != 0 && s[0] > 0;
+        if (coopBehind && coopTaken && coopHeld == null && coopIn.isEmpty() && s[0] == s[2]) {
+            coopBehind = coopTaken = false;
+            coop.caughtUp();
+        }
+        final int at = (s[0] - 1) / COOP_HASH * COOP_HASH;
+        if (at != coopHashed && at > 0) {
+            coopHashed = at;
+            final long h = n.coopHash(at);
+            if (h != -1) {
+                coop.hash(at, h);
+            }
+        }
+    }
+
+    private void coopFarewell() {
+        final byte[] game = coop == null ? null : n.coopSaved();
+        if (game != null && game.length > 0) {
+            coop.saved(game);
+        }
     }
 
     // first: runs before the first tic
@@ -190,11 +287,17 @@ public final class WoofEngine {
                 n.setBlock(op.epoch(), op.x(), op.y(), op.z(), op.flags(), op.boxes());
             }
         }
+        if (coop != null) {
+            coopFeed();
+        }
         exportedThisTic = false;
         final int rc = n.tick();
         if (rc != 0) {
             end(rc);
             return rc;
+        }
+        if (coop != null) {
+            coopTell();
         }
         if (hostDriveApplied) {
             hostResult.set(n.hostResult());
@@ -205,11 +308,14 @@ public final class WoofEngine {
         }
         runState.set(n.runState());
         video = n.get(WoofNative.VIDEO);
-        skipping = n.get(WoofNative.DEMO_SKIPPING) != 0;
+        skipping = n.get(WoofNative.DEMO_SKIPPING) != 0 || coopBehind && (coopHeld != null || !coopIn.isEmpty());
         replayLost = n.get(WoofNative.REPLAY_LOST);
         publishTeleports();
         if (!exportedThisTic) {
-            exportSnapshot(0);
+            // a step may find no tic to run: the picture stays at the end of the last one
+            final Published had = latest.get();
+            final boolean ran = coop == null || had == null || had.snap().gametic != n.get(WoofNative.GAMETIC);
+            exportSnapshot(ran ? 0 : had.ticEndNanos());
         }
         publishFrame();
         return 0;
@@ -219,6 +325,7 @@ public final class WoofEngine {
         endCode = rc;
         endMessage = n.lastError();
         running = false;
+        coopFarewell();
     }
 
     private void exportSnapshot(long ticEnd) {
@@ -229,6 +336,12 @@ public final class WoofEngine {
             need = n.exportDynamic(dynBuf);
         }
         final Snapshot s = new Snapshot(Arrays.copyOf(dynBuf, need));
+        // a load's note before any picture of its level
+        final int notes = n.get(WoofNative.SAVE_NOTES);
+        for (WoofNative.SaveNote note; notes != notesSeen && (note = n.saveNote(notesSeen)) != null; ) {
+            notesSeen = note.seq();
+            saveNotes.add(note);
+        }
         final LevelData lv = level;
         if (lv == null || lv.epoch != s.epoch) {
             final LevelData fresh = new LevelData(n.exportStatic(), n.exportNames());
@@ -344,6 +457,10 @@ public final class WoofEngine {
 
     public int[] runState() {
         return runState.get();
+    }
+
+    public WoofNative.SaveNote takeSaveNote() {
+        return saveNotes.poll();
     }
 
     public int[] takeHostEvents() {
@@ -651,6 +768,21 @@ public final class WoofEngine {
     }
 
     public void stop() {
+        halt();
+        coopFarewell();
+        n.close();
+    }
+
+    // empty: between two levels
+    public byte[] handOver() {
+        n.coopHandOver();
+        halt();
+        final byte[] game = n.coopSaved();
+        n.close();
+        return game == null ? new byte[0] : game;
+    }
+
+    private void halt() {
         running = false;
         if (thread != null) {
             try {
@@ -660,7 +792,6 @@ public final class WoofEngine {
             }
         }
         n.shutdown();
-        n.close();
     }
 
     public Snapshot snapshot() {
@@ -668,12 +799,14 @@ public final class WoofEngine {
         return p == null ? null : p.snap();
     }
 
-    public record Pin(Snapshot snap, int frac) {
+    // hand: Snapshot.viewAt's, null when the view goes by the tics
+    public record Pin(Snapshot snap, int frac, int[] hand) {
     }
 
     public Pin pin() {
         final Published p = latest.get();
-        return p == null ? null : new Pin(p.snap(), shownFrac(p.snap(), fracSince(p.ticEndNanos())));
+        return p == null ? null : new Pin(p.snap(), shownFrac(p.snap(), fracSince(p.ticEndNanos())),
+            running && p.snap().handLeads() ? new int[] {n.get(WoofNative.LOOK_ANGLE), n.get(WoofNative.LOOK_PITCH)} : null);
     }
 
     public Scene scene() {

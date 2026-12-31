@@ -52,6 +52,12 @@ public final class LevelData {
         }
     }
 
+    public int[] bare() {
+        final int[] all = d.clone();
+        all[9] = all[10] = all[12] = 0;
+        return all;
+    }
+
     private static String name(byte[] b, int at, int most) {
         int n = 0;
         while (n < most && at + n < b.length && b[at + n] != 0) {

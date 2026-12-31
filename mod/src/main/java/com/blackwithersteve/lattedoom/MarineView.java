@@ -61,7 +61,7 @@ public final class MarineView {
             s.viewWidth, s.viewHeight, s.projection / 65536.0, FreeCamera.STRETCH);
         pin = p;
         frame = true;
-        return MarineLens.eye(a, s.viewAt(s.displayPlayer, p.frac()));
+        return MarineLens.eye(a, s.viewAt(s.displayPlayer, p.frac(), p.hand()));
     }
 
     public static boolean frame() {

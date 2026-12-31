@@ -15,7 +15,7 @@ public abstract class LevelBlocksMixin {
     @Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("RETURN"))
     private void lattedoom$note(BlockPos pos, BlockState state, int flags, int limit, CallbackInfoReturnable<Boolean> cir) {
         if (cir.getReturnValueZ() && (Object) this instanceof ServerLevel level) {
-            LevelBlocks.changed(level, pos);
+            LevelBlocks.changed(level, pos, state);
         }
     }
 }

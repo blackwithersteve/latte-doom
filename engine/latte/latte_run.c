@@ -22,16 +22,20 @@
 #include "st_stuff.h"
 #include "v_video.h"
 
-extern boolean latte_host_live(void);
+extern boolean latte_host_live(void), latte_host_steve(const player_t *player), latte_host_steves(void);
 extern boolean latte_raise(mobj_t *corpse);
+extern boolean latte_coop;
 extern int latte_text_width(const char *s);
 extern void latte_text(int x, int y, byte *cr, const char *s);
 
-#define CARDS 1024
+#define CARDS (1 << 30)
 
 static boolean shown, held, waiting;
 static int earned[4], counted, serial, bar[4], total, pct[3], under_par;
 static SDL_AtomicInt go, xp = {-1};
+// each player's word to go on: 1 + a Steve's card, 0 none yet
+#define LAST_ONES (60 * TICRATE)
+static int went[MAXPLAYERS], pressed_down[MAXPLAYERS], ending, waited;
 static char next_name[16];
 
 static int card_next = -1, card_now, card_map, card_episode;
@@ -49,19 +53,29 @@ static int rules[LATTE_RULES] = PLAIN;
 
 void latte_tally_start(const wbstartstruct_t *wbs, boolean par)
 {
-    shown = held = !netgame && !deathmatch && latte_host_live();
+    held = (!netgame || latte_coop) && !deathmatch && latte_host_steves();
+    shown = held && !netgame;
     waiting = false;
-    counted = 0;
+    counted = ending = waited = 0;
+    memset(went, 0, sizeof(went));
+    memset(pressed_down, -1, sizeof(pressed_down));
     SDL_SetAtomicInt(&go, 0);
-    if (!shown)
+    if (!held)
     {
         return;
     }
-    const wbplayerstruct_t *p = &wbs->plyr[wbs->pnum];
-    pct[0] = p->skills * 100 / wbs->maxkills;
-    pct[1] = p->sitems * 100 / wbs->maxitems;
-    pct[2] = wbs->maxsecret ? p->ssecret * 100 / wbs->maxsecret : 100;
-    under_par = par && wbs->partime > 0 && p->stime / TICRATE <= wbs->partime / TICRATE;
+    int kills = 0, items = 0, secrets = 0;
+    for (int i = 0; i < MAXPLAYERS; i++)
+    {
+        const wbplayerstruct_t *p = &wbs->plyr[i];
+        kills += playeringame[i] ? p->skills : 0;
+        items += playeringame[i] ? p->sitems : 0;
+        secrets += playeringame[i] ? p->ssecret : 0;
+    }
+    pct[0] = kills * 100 / wbs->maxkills;
+    pct[1] = items * 100 / wbs->maxitems;
+    pct[2] = wbs->maxsecret ? secrets * 100 / wbs->maxsecret : 100;
+    under_par = par && wbs->partime > 0 && wbs->plyr[wbs->pnum].stime / TICRATE <= wbs->partime / TICRATE;
     for (int i = 0; i < 3; i++)
     {
         const int most = rules[LATTE_RULE_END_KILLS + i];
@@ -105,20 +119,84 @@ static int Landed(void)
 
 boolean latte_tally_step(boolean pressed)
 {
-    if (!held || !latte_host_live())
+    if (!held || !latte_host_steves())
     {
-        held = false;
+        held = waiting = false;
         return pressed;
     }
-    waiting |= pressed;
-    const int word = SDL_GetAtomicInt(&go);
-    if (!waiting || !word)
+    int in = 0;
+    waited = 0;
+    for (int i = 0; i < MAXPLAYERS; i++)
+    {
+        if (!playeringame[i])
+        {
+            continue;
+        }
+        const int buttons = players[i].cmd.buttons & BT_SPECIAL ? 0 : players[i].cmd.buttons & (BT_ATTACK | BT_USE);
+        const boolean press = netgame ? (buttons & ~pressed_down[i]) != 0 : pressed;
+        pressed_down[i] = buttons;
+        if (press && !latte_host_steve(&players[i]))
+        {
+            went[i] = 1;
+        }
+        else if (press && i == consoleplayer)
+        {
+            waiting = true;
+        }
+        in++;
+        waited += !went[i];
+    }
+    if (waited == in || (!netgame && !waiting))
     {
         return false;
     }
-    card_next = CLAMP(word - 1, 0, CARDS - 1);
+    if (waited)
+    {
+        ending = ending ? ending - 1 : LAST_ONES;
+        if (ending)
+        {
+            return false;
+        }
+    }
+    // the card most Steves took; in a tie the first one's
+    int most = 0;
+    card_next = 0;
+    for (int i = 0; i < MAXPLAYERS; i++)
+    {
+        int votes = 0;
+        for (int k = 0; playeringame[i] && went[i] && latte_host_steve(&players[i]) && k < MAXPLAYERS; k++)
+        {
+            votes += playeringame[k] && went[k] == went[i] && latte_host_steve(&players[k]);
+        }
+        if (votes > most)
+        {
+            most = votes;
+            card_next = went[i] - 1;
+        }
+    }
     held = waiting = shown = false;
+    waited = 0;
     return true;
+}
+
+void latte_run_went(int player, int word)
+{
+    went[player] = 1 + CLAMP(word - 1, 0, CARDS - 1);
+}
+
+int latte_run_word(void)
+{
+    return SDL_SetAtomicInt(&go, 0);
+}
+
+void latte_tally_waits(void)
+{
+    if (held && waited && ending)
+    {
+        char s[40];
+        M_snprintf(s, sizeof(s), "WAITING FOR %d (%d)", waited, (ending + TICRATE - 1) / TICRATE);
+        latte_text(160 - latte_text_width(s) / 2, 38, NULL, s);
+    }
 }
 
 void latte_post_run_go(int card)
@@ -210,10 +288,49 @@ int latte_rule(int which)
 static void Rules(int episode, int map)
 {
     memcpy(rules, plain, sizeof(rules));
-    if (level_hook && !netgame && !deathmatch && !demoplayback && gameaction != ga_playdemo && !demorecording)
+    if (level_hook && (!netgame || latte_coop) && !deathmatch && !demoplayback && gameaction != ga_playdemo && !demorecording)
     {
         level_hook(episode, map, gameskill + 1, card_now, gamemode == commercial);
     }
+}
+
+static void Fast(void)
+{
+    const boolean fast = rules[LATTE_RULE_FAST] != 0;
+    if (fast != fast_now)
+    {
+        G_SetFastParms(fast || fastparm || gameskill == sk_nightmare);
+        fast_now = fast;
+    }
+}
+
+void latte_run_pack(void (*out)(const void *v, int n))
+{
+    const int card[3] = {card_now, card_map, card_episode};
+    out(card, sizeof(card));
+    out(rules, sizeof(rules));
+}
+
+void latte_run_unpack(void (*in)(void *v, int n))
+{
+    int card[3];
+    in(card, sizeof(card));
+    card_now = card[0];
+    card_map = card[1];
+    card_episode = card[2];
+    Rules(gameepisode, gamemap);
+    in(rules, sizeof(rules));
+    Fast();
+}
+
+int latte_run_sum(void)
+{
+    unsigned sum = card_now;
+    for (int i = 0; i < LATTE_RULES; i++)
+    {
+        sum = sum * 31 + rules[i];
+    }
+    return (int)sum;
 }
 
 static int Light(int light, int share)
@@ -227,6 +344,8 @@ static int Light(int light, int share)
 
 void latte_pact_level(int episode, int map)
 {
+    extern void latte_coop_level(void);
+    latte_coop_level();
     if (gameaction == ga_worlddone && card_next >= 0)
     {
         card_now = card_next;
@@ -239,12 +358,7 @@ void latte_pact_level(int episode, int map)
     }
     card_next = -1;
     Rules(episode, map);
-    const boolean fast = rules[LATTE_RULE_FAST] != 0;
-    if (fast != fast_now)
-    {
-        G_SetFastParms(fast || fastparm || gameskill == sk_nightmare);
-        fast_now = fast;
-    }
+    Fast();
     if (rules[LATTE_RULE_LIGHT] != 1000)
     {
         for (int i = 0; i < numsectors; i++)
@@ -263,7 +377,7 @@ int latte_pact_health(const mobj_t *mo, int health)
 int latte_pact_heal(const player_t *player, int amount)
 {
     const int share = rules[LATTE_RULE_HEALING];
-    return share != 1000 && player == &players[consoleplayer] && latte_host_live()
+    return share != 1000 && latte_host_steve(player)
                ? (int)(((long long)amount * share + 500) / 1000)
                : amount;
 }
@@ -272,8 +386,7 @@ int latte_pact_hurt(const player_t *player, int damage)
 {
     extern int latte_host_raw;
     const int share = rules[LATTE_RULE_DAMAGE_TAKEN];
-    if (share == 1000 || player != &players[consoleplayer] || damage <= 0 || damage >= 1000 || latte_host_raw
-        || !latte_host_live())
+    if (share == 1000 || damage <= 0 || damage >= 1000 || latte_host_raw || !latte_host_steve(player))
     {
         return damage;
     }
@@ -284,11 +397,11 @@ void latte_pact_killed(mobj_t *target)
 {
     if (rules[LATTE_RULE_RISE_CHANCE] <= 0 || !(target->flags & MF_COUNTKILL) || target->info->raisestate == S_NULL
         || (target->intflags & MIF_LATTE_ECHO)
-        || (target->intflags & MIF_LATTE_RISEN) >> RISEN_SHIFT >= rules[LATTE_RULE_RISE_TIMES] || !latte_host_live())
+        || (target->intflags & MIF_LATTE_RISEN) >> RISEN_SHIFT >= rules[LATTE_RULE_RISE_TIMES] || !latte_host_steves())
     {
         return;
     }
-    if (P_Random(pr_misc) < rules[LATTE_RULE_RISE_CHANCE])
+    if (P_Random(pr_all_in_one) < rules[LATTE_RULE_RISE_CHANCE])
     {
         target->intflags |= MIF_LATTE_ECHO;
         target->movecount = leveltime + rules[LATTE_RULE_RISE_AFTER];
@@ -376,7 +489,7 @@ int latte_run_state(int *out, int cap)
 {
     const int v[LATTE_RUN_INTS] = {serial, shown && gamestate == GS_INTERMISSION, Landed(), earned[0], earned[1], earned[2], earned[3],
                                    waiting, bar[0], bar[1], bar[2], bar[3], card_now, total, rules[LATTE_RULE_END_SHARE],
-                                   pct[0], pct[1], pct[2], under_par};
+                                   pct[0], pct[1], pct[2], under_par, held && gamestate == GS_INTERMISSION};
     const int n = MIN(cap, LATTE_RUN_INTS);
     memcpy(out, v, sizeof(int) * n);
     return n;

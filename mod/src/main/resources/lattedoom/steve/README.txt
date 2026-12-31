@@ -5,6 +5,7 @@ A config of yours holds only what differs from it; "base": "name" lays it over a
 Pick one in Woof's options: STEVE, CONFIG. The pick is kept for each WAD and holds from the next level.
 A config named like a WAD (mywad.json for mywad.wad), or the lump LATSTEVE inside the WAD, is taken for that
 WAD until another is picked. The file comes before the lump.
+In co-op the server's folder is used. The lump only works in single player.
 
 Laid over the default
   tables                              a table of the same name replaces

@@ -37,6 +37,13 @@ public final class PickerFrame {
             demos(p.demos(), skullFrame);
             return;
         }
+        if (p.shared() != null) {
+            shared(p.shared(), skullFrame);
+            if (p.asking()) {
+                ask(p);
+            }
+            return;
+        }
         c.shade(6, TOP, 92, BOTTOM, 0.42);
         c.shade(96, TOP, 222, BOTTOM, 0.42);
         c.shade(226, TOP, 314, BOTTOM, 0.42);
@@ -56,7 +63,7 @@ public final class PickerFrame {
 
         button("DEMOS", 6, 92, p.column() == Picker.DEMOS ? WHITE : GOLD);
         if (p.playable()) {
-            button("RECORD", 186, 248, p.column() == Picker.RECORD ? WHITE : GRAY);
+            button(p.sharedRun() ? "GAMES" : "RECORD", 186, 248, p.column() == Picker.RECORD ? WHITE : p.sharedRun() ? GOLD : GRAY);
         }
         c.shade(252, 182, 314, 197, 0.3);
         if (p.problem() != null) {
@@ -169,6 +176,44 @@ public final class PickerFrame {
         button("BACK", 6, 92, d.column() == Demos.BACK ? WHITE : GOLD);
         button("FOLDER", 186, 248, d.column() == Demos.FOLDER ? WHITE : GRAY);
         button("WATCH", 252, 314, !can ? DIM : d.column() == Demos.WATCH ? WHITE : RED);
+    }
+
+    private void shared(Shared g, int skullFrame) {
+        c.shade(Shared.LIST_X0, TOP, Shared.LIST_X1, BOTTOM, 0.42);
+        c.shade(210, TOP, 314, BOTTOM, 0.42);
+        c.centred("GAMES", Shared.LIST_X0, Shared.LIST_X1, 72, GOLD);
+        c.centred("THIS GAME", 210, 314, 72, GOLD);
+        for (int i = 0; i < Picker.ROWS && g.top() + i < g.size(); i++) {
+            final Shared.Entry e = g.entries().get(g.top() + i);
+            final int[] tint = e.needs() != null || e.players().size() >= e.most() ? DIM : g.top() + i == g.row() ? GREEN : GRAY;
+            c.text(c.fit(e.name().toUpperCase(Locale.ROOT), 124), 34, 88 + i * 10, tint);
+            c.right(e.players().size() + "/" + e.most(), 200, 88 + i * 10, tint);
+        }
+        scrollbar(204, g.size(), g.top());
+        if (g.column() == Shared.LIST) {
+            c.patch(art.skull[skullFrame & 1], 8, 88 + 10 * (g.row() - g.top()) - 5, null);
+        }
+        final Shared.Entry e = g.selected();
+        final boolean lacksGame = e.game().equals(e.needs());
+        final String mods = e.mods().isEmpty() ? "NONE" : Demos.display(lacksGame || e.needs() == null ? e.mods().get(0) : e.needs())
+            + (e.mods().size() > 1 ? " +" + (e.mods().size() - 1) : "");
+        final String[][] rows = {{"GAME", Demos.display(e.game())}, {"MODS", mods}, {"MAP", e.map()}, {"SKILL",
+            e.skill() < 1 || e.skill() > Demos.SKILLS.length ? "" : Demos.SKILLS[e.skill() - 1]}};
+        final int[][] tints = {lacksGame ? RED : GREEN, e.needs() != null && !lacksGame ? RED : e.mods().isEmpty() ? WHITE : GREEN, WHITE, WHITE};
+        for (int i = 0; i < rows.length; i++) {
+            c.text(rows[i][0], 215, 88 + i * 10, GRAY);
+            c.right(c.fit(rows[i][1], 88 - c.width(rows[i][0])), 309, 88 + i * 10, tints[i]);
+        }
+        if (e.needs() != null) {
+            c.centred(e.other() ? "WRONG VERSION" : "NEEDS", 210, 314, 152, RED);
+            c.centred(c.fit(e.needs().toUpperCase(Locale.ROOT), 100), 210, 314, 162, RED);
+        } else {
+            for (int i = 0; i < Math.min(4, e.players().size()); i++) {
+                c.text(c.fit(e.players().get(i).toUpperCase(Locale.ROOT), 94), 215, 134 + i * 10, GOLD);
+            }
+        }
+        button("NEW GAME", 6, 92, g.column() == Shared.NEW ? WHITE : GOLD);
+        button("JOIN", 252, 314, !e.joinable() ? DIM : g.column() == Shared.JOIN ? WHITE : RED);
     }
 
     private void info(Demos.Entry e) {

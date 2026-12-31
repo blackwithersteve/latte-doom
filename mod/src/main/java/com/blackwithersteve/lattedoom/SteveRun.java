@@ -1,6 +1,6 @@
 package com.blackwithersteve.lattedoom;
 
-import com.blackwithersteve.lattedoom.config.SteveLevel;
+import com.blackwithersteve.lattedoom.coop.Net;
 import com.blackwithersteve.lattedoom.engine.Snapshot;
 import com.blackwithersteve.lattedoom.engine.WoofEngine;
 import com.blackwithersteve.lattedoom.engine.WoofNative;
@@ -8,14 +8,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 public final class SteveRun {
@@ -39,29 +35,15 @@ public final class SteveRun {
             altarShown = false;
             PAID.clear();
         }
-        if (snap.demoPlayback || s[WoofNative.RUN_SHOWN] == 0) {
+        if (snap.demoPlayback || s[WoofNative.RUN_HELD] == 0 || !Steve.on()) {
             return;
         }
-        final int landed = s[WoofNative.RUN_LANDED] & 15 & ~paid;
-        if (landed != 0) {
-            int levels = 0, lines = 0;
-            for (int i = 0; i < 4; i++) {
-                levels += (landed >> i & 1) != 0 ? s[WoofNative.RUN_KILLS + i] : 0;
-                lines += s[WoofNative.RUN_KILLS + i];
-            }
-            if ((landed & 8) != 0) {
-                levels += Math.max(0, s[WoofNative.RUN_TOTAL] - lines);
-            }
+        final int landed = s[WoofNative.RUN_LANDED] & 15, before = paid;
+        if ((landed & ~before) != 0) {
             paid |= landed;
-            final SteveLevel lv = SteveConfigs.started();
-            final List<SteveLevel.Reward> met = new ArrayList<>();
-            for (SteveLevel.Reward r : lv == null ? List.<SteveLevel.Reward>of() : lv.rewards()) {
-                if ((landed >> r.line() & 1) != 0 && r.met(s[WoofNative.RUN_PCT_KILLS], s[WoofNative.RUN_PCT_KILLS + 1],
-                    s[WoofNative.RUN_PCT_KILLS + 2], s[WoofNative.RUN_UNDER_PAR] != 0)) {
-                    met.add(r);
-                }
-            }
-            give(mc, levels, lv, met);
+            Coop.say(Net.TALLY, b -> b.writeVarInt(serial).writeByte(before).writeByte(landed).writeVarInt(s[WoofNative.RUN_PCT_KILLS])
+                .writeVarInt(s[WoofNative.RUN_PCT_KILLS + 1]).writeVarInt(s[WoofNative.RUN_PCT_KILLS + 2])
+                .writeBoolean(s[WoofNative.RUN_UNDER_PAR] != 0));
         }
         if (s[WoofNative.RUN_WAITING] != 0 && !altarShown) {
             altarShown = true;
@@ -69,28 +51,10 @@ public final class SteveRun {
         }
     }
 
-    private static void give(Minecraft mc, int levels, SteveLevel lv, List<SteveLevel.Reward> met) {
-        final IntegratedServer server = mc.getSingleplayerServer();
-        if ((levels <= 0 && met.isEmpty()) || server == null || mc.player == null) {
-            return;
+    static void paid(int run, List<ItemStack> items) {
+        if (run == serial) {
+            PAID.addAll(items);
         }
-        final UUID id = mc.player.getUUID();
-        final int run = serial;
-        server.execute(() -> {
-            final ServerPlayer sp = server.getPlayerList().getPlayer(id);
-            if (sp == null) {
-                return;
-            }
-            if (levels > 0) {
-                sp.giveExperienceLevels(levels);
-            }
-            for (SteveLevel.Reward r : met) {
-                final List<ItemStack> got = SteveSpoils.paid(sp, lv, r);
-                if (run == serial) {
-                    PAID.addAll(got);
-                }
-            }
-        });
     }
 
     static void drawBar(GuiGraphicsExtractor g, int[] at, int frameW, int frameH) {

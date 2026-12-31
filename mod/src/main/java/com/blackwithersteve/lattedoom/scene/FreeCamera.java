@@ -33,6 +33,9 @@ public final class FreeCamera {
         }
     }
 
+    // where this player's game lies in the level world: 0 alone
+    public static volatile double placeX;
+
     public static Anchor anchorFor(Snapshot snap) {
         double low = Double.MAX_VALUE, high = -Double.MAX_VALUE;
         for (int s = 0; s < snap.numSectors; s++) {
@@ -48,7 +51,7 @@ public final class FreeCamera {
                 y -= Math.min(Math.ceil(hi - WORLD_TOP), Math.floor(lo - WORLD_BOTTOM));
             }
         }
-        return new Anchor(0, y, 0, 0, 0, 0);
+        return new Anchor(placeX, y, 0, 0, 0, 0);
     }
 
     public static int angle(double yawDegrees) {

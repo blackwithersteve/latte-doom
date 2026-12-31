@@ -49,6 +49,11 @@ void I_SafeExit(int rc)
 {
     atexit_listentry_t *entry;
 
+    if (rc == 0)
+    {
+        extern void latte_coop_farewell(void);
+        latte_coop_farewell();
+    }
     for (; exit_priority < exit_priority_max; ++exit_priority)
     {
         while ((entry = exit_funcs[exit_priority]))

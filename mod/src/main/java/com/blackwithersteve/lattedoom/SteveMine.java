@@ -1,5 +1,6 @@
 package com.blackwithersteve.lattedoom;
 
+import com.blackwithersteve.lattedoom.coop.Net;
 import com.blackwithersteve.lattedoom.engine.LevelData;
 import com.blackwithersteve.lattedoom.engine.Snapshot;
 import com.blackwithersteve.lattedoom.engine.WoofEngine;
@@ -10,11 +11,9 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.model.ModelBakery;
-import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.RandomSource;
@@ -22,12 +21,12 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
-import java.util.UUID;
 
 final class SteveMine {
     private static long spot = Long.MIN_VALUE;
@@ -58,7 +57,7 @@ final class SteveMine {
             return;
         }
         final DoomSolid.Face f = DoomSolid.face(mc.hitResult);
-        final BlockState block = f == null ? null : SteveSpoils.block(f.texture(), f.surface());
+        final BlockState block = f == null ? null : SteveSpoils.block(SteveSpoils.level, f.texture(), f.surface());
         if (block == null) {
             stop();
             return;
@@ -86,7 +85,7 @@ final class SteveMine {
         mc.level.playLocalSound(at.x, at.y, at.z, sound.getBreakSound(), SoundSource.BLOCKS, (sound.getVolume() + 1) / 2, sound.getPitch() * 0.8f,
             false);
         bits(mc, f, block, 16);
-        mined(mc, p, f, block);
+        mined(f, block);
         stop();
         delay = 5;
     }
@@ -177,20 +176,10 @@ final class SteveMine {
         }
     }
 
-    private static void mined(Minecraft mc, LocalPlayer p, DoomSolid.Face f, BlockState block) {
-        final IntegratedServer server = mc.getSingleplayerServer();
-        if (server == null) {
-            return;
-        }
-        final UUID id = p.getUUID();
-        final BlockPos pos = f.hit().getBlockPos();
+    private static void mined(DoomSolid.Face f, BlockState block) {
         final Vec3 drop = f.at().add(f.normal().scale(0.3));
-        server.execute(() -> {
-            final ServerPlayer sp = server.getPlayerList().getPlayer(id);
-            if (sp != null) {
-                SteveSpoils.mined(sp, f.texture(), f.surface(), block, pos, drop.x, drop.y, drop.z);
-            }
-        });
+        Coop.say(Net.MINED, b -> b.writeUtf(f.texture()).writeVarInt(f.surface())
+            .writeLong(f.hit().getBlockPos().asLong()).writeDouble(drop.x).writeDouble(drop.y).writeDouble(drop.z));
     }
 
     static void cracks(LevelRenderContext ctx) {

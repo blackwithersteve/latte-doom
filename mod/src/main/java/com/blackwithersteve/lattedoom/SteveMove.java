@@ -1,5 +1,6 @@
 package com.blackwithersteve.lattedoom;
 
+import com.blackwithersteve.lattedoom.coop.Net;
 import com.blackwithersteve.lattedoom.engine.Lerp;
 import com.blackwithersteve.lattedoom.engine.Snapshot;
 import com.blackwithersteve.lattedoom.engine.WoofEngine;
@@ -11,13 +12,10 @@ import com.blackwithersteve.lattedoom.scene.SteveClip;
 import com.blackwithersteve.lattedoom.scene.SteveRide;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.server.IntegratedServer;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.UUID;
 
 public final class SteveMove {
     // an engine tic longer than this skips the body's move for a tick
@@ -266,7 +264,7 @@ public final class SteveMove {
                     appliedGen = plan.gen();
                 }
                 if (!plan.shifts().isEmpty() || far(p, bx, by, bz)) {
-                    serverSnap(mc, p);
+                    serverSnap(p);
                 }
             }
             return;
@@ -283,7 +281,7 @@ public final class SteveMove {
         }
         kick = 0;
         if (shifted || far(p, bx, by, bz)) {
-            serverSnap(mc, p);
+            serverSnap(p);
         }
         settle(p);
         RIDE.ease();
@@ -397,21 +395,9 @@ public final class SteveMove {
         return dx * dx + dy * dy + dz * dz > SERVER_SNAP_BLOCKS * SERVER_SNAP_BLOCKS;
     }
 
-    private static void serverSnap(Minecraft mc, LocalPlayer p) {
-        final IntegratedServer server = mc.getSingleplayerServer();
-        if (server == null) {
-            return;
-        }
-        final UUID id = p.getUUID();
+    private static void serverSnap(LocalPlayer p) {
         final double x = p.getX(), y = p.getY(), z = p.getZ();
-        final float yaw = p.getYRot(), pitch = p.getXRot();
-        server.execute(() -> {
-            final ServerPlayer sp = server.getPlayerList().getPlayer(id);
-            if (sp != null && sp.connection != null) {
-                sp.absSnapTo(x, y, z, yaw, pitch);
-                sp.connection.resetPosition();
-            }
-        });
+        Coop.say(Net.SNAP, b -> b.writeDouble(x).writeDouble(y).writeDouble(z).writeFloat(p.getYRot()).writeFloat(p.getXRot()));
     }
 
     private static final SteveButtons BUTTONS = new SteveButtons();
@@ -438,7 +424,7 @@ public final class SteveMove {
 
     static void toMarine(Minecraft mc, LocalPlayer p, FreeCamera.Anchor a, Snapshot snap, int marine) {
         place(p, a, snap.mobjX(marine) / 65536.0, snap.mobjY(marine) / 65536.0, snap.mobjZ(marine) / 65536.0, true);
-        serverSnap(mc, p);
+        serverSnap(p);
     }
 
     private static void place(LocalPlayer p, FreeCamera.Anchor a, double mapX, double mapY, double mapZ, boolean snap) {

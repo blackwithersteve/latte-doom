@@ -10,9 +10,6 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -102,8 +99,7 @@ public final class DoomSolid {
         };
     }
 
-    private static LevelShots.Things things(Snapshot snap) {
-        final int body = snap.playerMobj(snap.displayPlayer);
+    static LevelShots.Things things(Snapshot snap) {
         return new LevelShots.Things() {
             @Override
             public int count() {
@@ -152,7 +148,7 @@ public final class DoomSolid {
 
             @Override
             public boolean player(int i) {
-                return i == body;
+                return snap.isPlayer(i);
             }
         };
     }
@@ -225,22 +221,5 @@ public final class DoomSolid {
 
     private static long spot(int kind, int id, int u, int v) {
         return (long) kind << 62 | (long) (id & 0xFFFFF) << 42 | (long) (u & 0x1FFFFF) << 21 | v & 0x1FFFFF;
-    }
-
-    public static Vec3 clip(Entity e, Vec3 move) {
-        final State st = state;
-        if (st == null || e instanceof Player || e instanceof Projectile || e.noPhysics || e.isPassenger()
-            || !e.level().dimension().equals(LevelWorld.KEY)) {
-            return move;
-        }
-        final LevelSolid.Heights h = heights(st, st.engine.snapshot());
-        if (h == null) {
-            return move;
-        }
-        final FreeCamera.Anchor a = st.anchor;
-        final double up = FreeCamera.UNITS_PER_BLOCK / FreeCamera.STRETCH;
-        final double[] c = st.solid.clip(h, a.mapX(e.getX()), a.mapY(e.getZ()), a.mapZ(e.getY()), e.getBbHeight() * up,
-            move.x * FreeCamera.UNITS_PER_BLOCK, -move.z * FreeCamera.UNITS_PER_BLOCK, move.y * up);
-        return new Vec3(c[0] / FreeCamera.UNITS_PER_BLOCK, c[2] / up, -c[1] / FreeCamera.UNITS_PER_BLOCK);
     }
 }

@@ -44,7 +44,7 @@ final class MarineBlocks {
 
     static void tick(Minecraft mc) {
         final WoofEngine eng = Woof.engine();
-        if (eng == null || !eng.running()) {
+        if (eng == null || !eng.running() || Coop.on()) {
             last = null;
             lastEpoch = Integer.MIN_VALUE;
             lastEngine = null;

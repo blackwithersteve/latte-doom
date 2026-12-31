@@ -1,5 +1,6 @@
 package com.blackwithersteve.lattedoom;
 
+import com.blackwithersteve.lattedoom.coop.Games;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -35,6 +36,11 @@ public final class LevelWorld {
 
     static boolean is(Level level) {
         return level != null && level.dimension().equals(KEY);
+    }
+
+    // in a game others may be in: there DOOM alone says who hits whom
+    public static boolean shared(Entity e) {
+        return is(e.level()) && Games.place(e.getX()) != 0;
     }
 
     public static boolean clientPlaced(Entity e) {

@@ -267,9 +267,60 @@ int latte_clear_blocks(int epoch)
     return 0;
 }
 
+void latte_grid_pack(void (*out)(const void *v, int n))
+{
+    const int n = grid_epoch == latte_level_epoch ? grid_n : 0;
+    out(&n, sizeof(n));
+    for (int k = 0; n && k < BUCKETS; k++)
+    {
+        for (int i = key_head[k]; i >= 0; i = boxes[i].knext)
+        {
+            out(boxes[i].key, sizeof(boxes[i].key));
+            out(&boxes[i].flags, sizeof(int));
+            out(boxes[i].v, sizeof(boxes[i].v));
+        }
+    }
+}
+
+void latte_grid_unpack(void (*in)(void *v, int n))
+{
+    int n;
+    in(&n, sizeof(n));
+    Clear(latte_level_epoch);
+    for (; n > 0; n--)
+    {
+        int key[3], flags;
+        fixed_t v[LATTE_BOX_INTS];
+        in(key, sizeof(key));
+        in(&flags, sizeof(flags));
+        in(v, sizeof(v));
+        Add(key, flags, v);
+    }
+}
+
+// the same whatever order they were set in
+int latte_grid_sum(void)
+{
+    unsigned sum = 0;
+    for (int k = 0; grid_n && grid_epoch == latte_level_epoch && k < BUCKETS; k++)
+    {
+        for (int i = key_head[k]; i >= 0; i = boxes[i].knext)
+        {
+            unsigned h = boxes[i].flags + 1;
+            for (int n = 0; n < LATTE_BOX_INTS; n++)
+            {
+                h = (h ^ (unsigned)boxes[i].v[n]) * 16777619u;
+            }
+            sum += h;
+        }
+    }
+    return (int)sum;
+}
+
 static boolean Counts(void)
 {
-    return grid_n > 0 && grid_epoch == latte_level_epoch && gamestate == GS_LEVEL && !netgame && !latte_host_barred();
+    extern boolean latte_coop;
+    return grid_n > 0 && grid_epoch == latte_level_epoch && gamestate == GS_LEVEL && (!netgame || latte_coop) && !latte_host_barred();
 }
 
 // DOOM's 16 by 56 is Minecraft's 0.3 by 1.8 blocks
@@ -812,14 +863,51 @@ boolean latte_grid_walls(const mobj_t *t1, const mobj_t *t2)
     return true;
 }
 
-static void Refresh(mobj_t *mo)
+boolean latte_grid_touched(const mobj_t *mo, fixed_t r)
 {
-    boolean near = dirty_all;
+    boolean near = dirty_n && dirty_all;
     for (int i = 0; i < dirty_n && !near; i++)
     {
-        near = Over(dirty[i], mo->x, mo->y, mo->radius);
+        near = Over(dirty[i], mo->x, mo->y, r);
     }
-    if (!near)
+    return near && dirty_time == leveltime && dirty_epoch == latte_level_epoch;
+}
+
+#define ABOUT (128 * FRACUNIT)
+#define ABOUT_UP (232 * FRACUNIT)
+
+// the boxes within four blocks across and six up and down
+int latte_grid_about(fixed_t x, fixed_t y, fixed_t z, fixed_t *out, int most)
+{
+    int n = 0;
+    if (!Counts() || (long long)x + ABOUT <= grid_min[0] || (long long)x - ABOUT >= grid_max[0]
+        || (long long)y + ABOUT <= grid_min[1] || (long long)y - ABOUT >= grid_max[1])
+    {
+        return 0;
+    }
+    const int cx0 = CellOf(x - ABOUT), cy0 = CellOf(y - ABOUT);
+    for (int cx = cx0; cx <= CellOf(x + ABOUT); cx++)
+    {
+        for (int cy = cy0; cy <= CellOf(y + ABOUT); cy++)
+        {
+            for (int node = cell_head[CellHash(cx, cy)]; node >= 0; node = nodes[node].next)
+            {
+                const fixed_t *v = boxes[nodes[node].box].v;
+                // a box in several cells is taken in its first
+                if (nodes[node].cx == cx && nodes[node].cy == cy && cx == MAX(CellOf(v[0]), cx0) && cy == MAX(CellOf(v[1]), cy0)
+                    && (long long)v[4] < (long long)z + ABOUT_UP && (long long)v[5] > (long long)z - ABOUT_UP && n < most)
+                {
+                    memcpy(out + n++ * LATTE_BOX_INTS, v, sizeof(boxes[0].v));
+                }
+            }
+        }
+    }
+    return n;
+}
+
+static void Refresh(mobj_t *mo)
+{
+    if (!latte_grid_touched(mo, mo->radius))
     {
         return;
     }
@@ -896,7 +984,7 @@ static void Lift(mobj_t *mo)
 
 void latte_grid_refresh(mobj_t *mo)
 {
-    if (dirty_n && (dirty_time != leveltime || dirty_epoch != latte_level_epoch || netgame || latte_host_barred()))
+    if (dirty_n && (dirty_time != leveltime || dirty_epoch != latte_level_epoch || latte_host_barred()))
     {
         dirty_n = 0;
         dirty_all = false;

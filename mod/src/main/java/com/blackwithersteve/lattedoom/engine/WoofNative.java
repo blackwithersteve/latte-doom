@@ -20,13 +20,18 @@ import java.util.List;
 
 // one instance per engine: Woof's globals cannot be reset
 public final class WoofNative implements AutoCloseable {
+    public static final int GAMETIC = 1;
     public static final int PLAYER_X = 4, PLAYER_Y = 5, PLAYER_Z = 6, PLAYER_ANGLE = 7;
+    public static final int GAMEMAP = 17;
+    public static final int GAMEEPISODE = 18;
     public static final int ASPECT_CORRECT = 20;
     public static final int SCREEN_WIPE = 29, SHOW_CURSOR = 30, MENU_STATE = 31;
     public static final int RENDERER = 35, SPRITES_FACE_EYE = 36, VIEW_CLEARED = 37, SHADES_BAKED = 38, CONSOLE_AWAY = 39,
         COLORMAP_SERIAL = 40, TELEPORT_GEN = 41, FPS = 42, VIDEO = 43, EXTRAS = 44, LIGHTING = 45, AMBIENT_OCCLUSION = 46, BLOOM = 47,
         DYNAMIC_LIGHTS = 48, SKY_FADE = 49, SPRITE_CLIPPING = 50, LIGHT_SHADOWS = 51, LIGHT_REACH = 52;
     public static final int DEMO_RECORDING = 54, DEFAULT_COMPLEVEL = 55, DEMO_SKIPPING = 56, REPLAY_LOST = 57;
+    public static final int LOOK_ANGLE = 61, LOOK_PITCH = 62, HOST_STEVES = 63;
+    public static final int SAVE_NOTES = 60, NOTE_SAVED = 1, NOTE_LOADED = 2;
     public static final int DEMO_PAUSE = 1, DEMO_BACK = 2, DEMO_JOIN = 3, DEMO_STOP = 4, DEMO_FORWARD = 5;
     public static final int VIDEO_UNCAPPED = 1, VIDEO_VSYNC = 2, VIDEO_FULLSCREEN = 4, VIDEO_SMOOTH = 8;
     public static final int MENU_ACTIVE = 1, MENU_TOP = 2;
@@ -35,6 +40,7 @@ public final class WoofNative implements AutoCloseable {
     private final MethodHandle display, setMasterGain, setFocus, setBareView, postFrame, setHostVideo, postFrameTime, setRefresh;
     private final MethodHandle demoName, demoBar, demoAction, replayLoad, replayRecord, basePalette;
     private final MethodHandle init, tick, shutdown, lastError;
+    private final MethodHandle coopBegin, coopSettings, coopTake, coopPut, coopHash, coopSaved, coopLoad, coopState, coopHandOver;
     private final MethodHandle setDisplay, setRenderView, setViewSentinel, postKey, postMouseMove, postMouseState, postMouseButton,
         postText, videoWidth, videoHeight, framebuffer, frameSerial, palette, get, lumpNum, lumpSize, lumpRead;
 
@@ -112,6 +118,24 @@ public final class WoofNative implements AutoCloseable {
             ValueLayout.JAVA_INT));
         hostEvents = bind(linker, lookup, "latte_host_events", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS,
             ValueLayout.JAVA_INT));
+        coopBegin = bind(linker, lookup, "latte_coop_begin", FunctionDescriptor.ofVoid(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
+            ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
+        coopSettings = bind(linker, lookup, "latte_coop_settings", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS,
+            ValueLayout.JAVA_INT));
+        coopTake = bind(linker, lookup, "latte_coop_take", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS,
+            ValueLayout.JAVA_INT));
+        coopPut = bind(linker, lookup, "latte_coop_put", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS,
+            ValueLayout.JAVA_INT));
+        coopSaved = bind(linker, lookup, "latte_coop_saved", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS,
+            ValueLayout.JAVA_INT));
+        coopHandOver = bind(linker, lookup, "latte_coop_hand_over", FunctionDescriptor.ofVoid());
+        coopLoad = bind(linker, lookup, "latte_coop_load", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS,
+            ValueLayout.JAVA_INT));
+        coopState = bind(linker, lookup, "latte_coop_state", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
+        coopHash = bind(linker, lookup, "latte_coop_hash", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
+            ValueLayout.ADDRESS));
+        saveNote = bind(linker, lookup, "latte_host_save_note", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
+            ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
         fuzzRuns = bind(linker, lookup, "latte_fuzz_runs",
             FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
         shadeRects = bind(linker, lookup, "latte_shade_rects",
@@ -339,7 +363,7 @@ public final class WoofNative implements AutoCloseable {
         tranmapRead, translationRead, exportSprites, patchSize, patchRead, fuzzRuns, shadeRects, colormapCount, colormapRead, setMaxPitch, setRenderer, setHostDrive, postHostSpot, hostResult, hostClip, hostTakeCarry, steveTarget, postHostStrike, postHostDamage;
     private final MethodHandle postHostGuard, postHostLimits, postHostFell, postHostMend, runState, runNext, postRunGo, postHostXp;
     private final MethodHandle setLevelHook, setLevelRules, thingInfo, setConfigsHook, setConfigs;
-    private final MethodHandle postHostButtons, postHostPause, postHostShield, hostEvents, hudText, colorRangeRead,
+    private final MethodHandle postHostButtons, postHostPause, postHostShield, hostEvents, saveNote, hudText, colorRangeRead,
         chatSound, consoleSubmit, consoleLines, consoleNames, consoleSetDown, toggleMessage, menuSound, setBlockBoxes, setBlock, clearBlocks;
     private final MethodHandle hostTeleports;
     private MemorySegment dynNative = MemorySegment.NULL;
@@ -433,8 +457,7 @@ public final class WoofNative implements AutoCloseable {
     public static final int HOST_LATCHED = 1;
     public static final int RUN_SERIAL = 0, RUN_SHOWN = 1, RUN_LANDED = 2, RUN_KILLS = 3, RUN_PAR = 6, RUN_WAITING = 7, RUN_BAR_X = 8,
         RUN_BAR_Y = 9, RUN_BAR_W = 10, RUN_BAR_H = 11, RUN_CARD = 12, RUN_TOTAL = 13, RUN_SHARE = 14, RUN_PCT_KILLS = 15,
-        RUN_UNDER_PAR = 18, RUN_INTS = 19;
-    public static final int CARDS = 1024;
+        RUN_UNDER_PAR = 18, RUN_HELD = 19, RUN_INTS = 20;
     public static final int SPOT_FLOOR = 1, SPOT_STANDING = 2, SPOT_GHOST = 4;
 
     public void setHostDrive(boolean on) {
@@ -738,6 +761,118 @@ public final class WoofNative implements AutoCloseable {
             final MemorySegment out = tmp.allocate(ValueLayout.JAVA_INT, cap);
             final int n = (int) hostEvents.invokeExact(out, cap);
             return Arrays.copyOf(out.toArray(ValueLayout.JAVA_INT), n * HOST_EVENT_INTS);
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+
+    public record SaveNote(int seq, int kind, int epoch, String path) {
+    }
+
+    // the first save or load after seq, null when none
+    // co-op, on the engine's thread
+    public static final int COOP_RECORD_MAX = 1024, COOP_SETTINGS_MAX = 256;
+
+    public void coopBegin(int me, int mask, byte[] settings) {
+        try (Arena tmp = Arena.ofConfined()) {
+            final MemorySegment s = settings == null ? MemorySegment.NULL : tmp.allocateFrom(ValueLayout.JAVA_BYTE, settings);
+            coopBegin.invokeExact(me, mask, s, settings == null ? 0 : settings.length);
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+
+    public byte[] coopSettings() {
+        try (Arena tmp = Arena.ofConfined()) {
+            final MemorySegment out = tmp.allocate(COOP_SETTINGS_MAX);
+            final int n = (int) coopSettings.invokeExact(out, COOP_SETTINGS_MAX);
+            return n <= 0 ? null : out.asSlice(0, n).toArray(ValueLayout.JAVA_BYTE);
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+
+    // this engine's next record, null when none waits
+    public byte[] coopTake() {
+        try (Arena tmp = Arena.ofConfined()) {
+            final MemorySegment out = tmp.allocate(COOP_RECORD_MAX);
+            final int n = (int) coopTake.invokeExact(out, COOP_RECORD_MAX);
+            return n <= 0 ? null : out.asSlice(0, n).toArray(ValueLayout.JAVA_BYTE);
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+
+    public int coopPut(byte[] set) {
+        try (Arena tmp = Arena.ofConfined()) {
+            return (int) coopPut.invokeExact(tmp.allocateFrom(ValueLayout.JAVA_BYTE, set), set.length);
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+
+    // null none, empty between levels: ask again
+    public void coopHandOver() {
+        try {
+            coopHandOver.invokeExact();
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+
+    public byte[] coopSaved() {
+        try (Arena tmp = Arena.ofConfined()) {
+            final int n = (int) coopSaved.invokeExact(MemorySegment.NULL, 0);
+            if (n <= 0) {
+                return n == 0 ? null : new byte[0];
+            }
+            final MemorySegment out = tmp.allocate(n);
+            final int got = (int) coopSaved.invokeExact(out, n);
+            return out.asSlice(0, got).toArray(ValueLayout.JAVA_BYTE);
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+
+    public int coopLoad(byte[] game) {
+        try (Arena tmp = Arena.ofConfined()) {
+            return (int) coopLoad.invokeExact(tmp.allocateFrom(ValueLayout.JAVA_BYTE, game), game.length);
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+
+    // the tic to run next, 1 when this player is in, the sets received, the levels so far
+    public int[] coopState() {
+        try (Arena tmp = Arena.ofConfined()) {
+            final MemorySegment out = tmp.allocate(ValueLayout.JAVA_INT, 4);
+            final int n = (int) coopState.invokeExact(out);
+            return out.asSlice(0, n * 4L).toArray(ValueLayout.JAVA_INT);
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+
+    // -1 when it is not kept
+    public long coopHash(int tic) {
+        try (Arena tmp = Arena.ofConfined()) {
+            final MemorySegment out = tmp.allocate(ValueLayout.JAVA_INT, 2);
+            if ((int) coopHash.invokeExact(tic, out) == 0) {
+                return -1;
+            }
+            return (out.getAtIndex(ValueLayout.JAVA_INT, 1) & 0xffffffffL) << 32 | out.getAtIndex(ValueLayout.JAVA_INT, 0) & 0xffffffffL;
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+
+    public SaveNote saveNote(int after) {
+        try (Arena tmp = Arena.ofConfined()) {
+            final MemorySegment out = tmp.allocate(ValueLayout.JAVA_INT, 3);
+            final MemorySegment path = tmp.allocate(2048);
+            final int n = (int) saveNote.invokeExact(after, out, path, 2048);
+            return n < 0 ? null : new SaveNote(out.getAtIndex(ValueLayout.JAVA_INT, 0), out.getAtIndex(ValueLayout.JAVA_INT, 1),
+                out.getAtIndex(ValueLayout.JAVA_INT, 2), path.getString(0));
         } catch (Throwable t) {
             throw new IllegalStateException(t);
         }

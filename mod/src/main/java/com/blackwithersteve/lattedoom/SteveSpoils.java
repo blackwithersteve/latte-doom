@@ -2,6 +2,7 @@ package com.blackwithersteve.lattedoom;
 
 import com.blackwithersteve.lattedoom.config.SteveConfig;
 import com.blackwithersteve.lattedoom.config.SteveLevel;
+import com.blackwithersteve.lattedoom.coop.Games;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.arguments.item.ItemInput;
@@ -18,6 +19,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.BlocksAttacks;
 import net.minecraft.world.item.enchantment.Enchantment;
@@ -46,6 +48,20 @@ public final class SteveSpoils {
     private static final int CHAINSAW = 9;
     public static volatile SteveLevel level = SteveConfig
         .load(name -> SteveConfig.DEFAULT.equals(name) ? SteveConfig.shipped() : null, null, null).level("", 4, null);
+    // as the level began: its tally goes by them
+    public static volatile SteveLevel started;
+
+    public static SteveLevel rules(Player p) {
+        final SteveLevel his = p instanceof ServerPlayer sp ? Games.rules(sp) : null;
+        return his == null ? level : his;
+    }
+
+    public static boolean itemKnown(String text) {
+        final int at = text.indexOf('[');
+        final Identifier id = Identifier.tryParse((at < 0 ? text : text.substring(0, at)).trim());
+        return id != null && BuiltInRegistries.ITEM.containsKey(id);
+    }
+
     // an item's text read against one server's registries; the server thread's alone
     private static final Map<String, Optional<ItemInput>> ITEMS = new HashMap<>();
     private static MinecraftServer itemsOf;
@@ -130,7 +146,7 @@ public final class SteveSpoils {
             return;
         }
         final String name = custom ? item >= CHAINSAW ? "other_weapon" : "other_ammo" : SteveConfig.PICKUPS.get(item);
-        give(sp, level.pickup(rng(sp.getRandom()), name, dropped), x, y, z, true);
+        give(sp, rules(sp).pickup(rng(sp.getRandom()), name, dropped), x, y, z, true);
     }
 
     static int level(ServerPlayer sp, ResourceKey<Enchantment> key) {
@@ -140,7 +156,7 @@ public final class SteveSpoils {
 
     public static void killed(ServerPlayer sp, SteveLevel.Monster monster, double x, double y, double z) {
         final RandomSource r = sp.getRandom();
-        final SteveLevel.Kill kill = level.kill(rng(r), monster, level(sp, Enchantments.LOOTING));
+        final SteveLevel.Kill kill = rules(sp).kill(rng(r), monster, level(sp, Enchantments.LOOTING));
         final int xp = (int) kill.xp() + (r.nextDouble() < kill.xp() - (int) kill.xp() ? 1 : 0);
         if (xp > 0) {
             ExperienceOrb.award(sp.level(), new Vec3(x, y, z), xp);
@@ -149,11 +165,11 @@ public final class SteveSpoils {
     }
 
     public static void felled(ServerPlayer sp, int tree, double x, double y, double z) {
-        give(sp, level.tree(rng(sp.getRandom()), tree == 2 ? "big_tree" : "burnt_tree"), x, y + 0.5, z, true);
+        give(sp, rules(sp).tree(rng(sp.getRandom()), tree == 2 ? "big_tree" : "burnt_tree"), x, y + 0.5, z, true);
     }
 
     // null: not mined
-    public static BlockState block(String texture, int surface) {
+    public static BlockState block(SteveLevel level, String texture, int surface) {
         final String name = texture.toUpperCase(Locale.ROOT);
         final SteveLevel.Surface s = name.isEmpty() || name.equals("-") || name.startsWith("F_SKY") ? null : level.surface(name, surface);
         if (s == null) {
@@ -168,7 +184,7 @@ public final class SteveSpoils {
         sp.getMainHandItem().mineBlock(sp.level(), block, pos, sp);
         sp.causeFoodExhaustion(0.005f);
         final boolean tool = sp.hasCorrectToolForDrops(block);
-        final List<SteveLevel.Drop> drops = level.mine(rng(sp.getRandom()), texture, surface, tool, level(sp, Enchantments.FORTUNE));
+        final List<SteveLevel.Drop> drops = rules(sp).mine(rng(sp.getRandom()), texture, surface, tool, level(sp, Enchantments.FORTUNE));
         if (drops == null) {
             return;
         }
@@ -181,16 +197,34 @@ public final class SteveSpoils {
         }
     }
 
-    // into Steve's hands: the level's clear takes what lies on the ground
-    public static List<ItemStack> paid(ServerPlayer sp, SteveLevel from, SteveLevel.Reward reward) {
+    public static List<ItemStack> tally(ServerPlayer sp, int before, int landed, int kills, int items, int secrets, boolean par) {
+        final SteveLevel his = Games.rules(sp), lv = his != null ? his : started != null ? started : level;
+        final int[] lines = lv.lines(kills, items, secrets, par);
+        final int levels = due(lv, lines, landed) - due(lv, lines, before);
+        if (levels > 0) {
+            sp.giveExperienceLevels(levels);
+        }
         final List<ItemStack> out = new ArrayList<>();
-        for (SteveLevel.Drop d : from.pay(rng(sp.getRandom()), reward)) {
-            for (ItemStack s : stacks(sp, d, sp.getX(), sp.getY(), sp.getZ())) {
-                out.add(s.copy());
-                sp.getInventory().placeItemBackInInventory(s);
+        for (SteveLevel.Reward r : lv.rewards()) {
+            if (((landed & ~before) >> r.line() & 1) == 0 || !r.met(kills, items, secrets, par)) {
+                continue;
+            }
+            for (SteveLevel.Drop d : lv.pay(rng(sp.getRandom()), r)) {
+                for (ItemStack s : stacks(sp, d, sp.getX(), sp.getY(), sp.getZ())) {
+                    out.add(s.copy());
+                    sp.getInventory().placeItemBackInInventory(s);
+                }
             }
         }
         return out;
+    }
+
+    private static int due(SteveLevel lv, int[] lines, int landed) {
+        int sum = 0;
+        for (int i = 0; i < lines.length; i++) {
+            sum += (landed >> i & 1) != 0 ? lines[i] : 0;
+        }
+        return (landed & 8) != 0 ? lv.total(lines) : Math.min(sum, lv.total(lines));
     }
 
     private static void drop(ServerLevel level, ItemStack stack, double x, double y, double z, boolean now) {

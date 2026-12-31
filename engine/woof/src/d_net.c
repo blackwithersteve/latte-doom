@@ -77,6 +77,13 @@ void RunTic(ticcmd_t *cmds, boolean *ingame)
     {
         if (!demoplayback && playeringame[i] && !ingame[i])
         {
+#ifdef LATTE_LIB
+            extern boolean latte_coop;
+            if (latte_coop)
+            {
+                continue; // LATTE: latte_coop_deliver sees to who comes and goes
+            }
+#endif
             PlayerQuitGame(&players[i]);
         }
     }
@@ -89,7 +96,15 @@ void RunTic(ticcmd_t *cmds, boolean *ingame)
     if (advancedemo)
         D_DoAdvanceDemo ();
 
+#ifdef LATTE_LIB
+    extern void latte_coop_deliver(void);
+    latte_coop_deliver(); // LATTE: the players' host parts
+#endif
     G_Ticker ();
+#ifdef LATTE_LIB
+    extern void latte_coop_ran(void);
+    latte_coop_ran(); // LATTE: the co-op game's hash after the tic
+#endif
 }
 
 // Load game settings from the specified structure and
@@ -277,8 +292,19 @@ void D_CheckNetGame (void)
     }
 
     SaveGameSettings(&settings);
+#ifdef LATTE_LIB
+    extern boolean latte_coop_settings_in(net_gamesettings_t *settings);
+    if (latte_coop_settings_in(&settings)) // LATTE: a co-op game takes its starter's settings
+    {
+        netgame = true;
+    }
+#endif
     D_StartNetGame(&settings, NULL);
     LoadGameSettings(&settings);
+#ifdef LATTE_LIB
+    extern void latte_coop_players(void);
+    latte_coop_players(); // LATTE: co-op's players, and which of them this engine is
+#endif
 
     I_Printf(VB_INFO, " startskill %i  deathmatch: %i  startmap: %i  startepisode: %i",
                startskill, deathmatch, startmap, startepisode);

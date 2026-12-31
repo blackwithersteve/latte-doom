@@ -266,7 +266,10 @@ final class WorldPass implements AutoCloseable {
         return frozenIndex == null ? null : frozenIndex.view();
     }
 
+    private int[] hand;
+
     boolean render(WoofEngine.Pin pin, int[] size, boolean aspectCorrected) {
+        hand = pin.hand();
         return render(live, pin.snap(), pin.frac(), engine.frame(), size[0], size[1], aspectCorrected, null);
     }
 
@@ -480,7 +483,7 @@ final class WorldPass implements AutoCloseable {
         final int player = snap.displayPlayer;
         View view = camera;
         if (view == null) {
-            final int[] v = snap.viewAt(player, frac);
+            final int[] v = snap.viewAt(player, frac, hand);
             view = View.pitched(v[0], v[1], v[2], v[3], v[4], snap.viewWidth, snap.viewHeight, snap.projection, aspectCorrected);
         }
         final Art store = engine.art();
@@ -493,6 +496,7 @@ final class WorldPass implements AutoCloseable {
                 incomplete = true;
             }
         }
+        builder.elsewhere = Coop.minecraftBodies(snap);
         builder.build(snap, frac, view, scene);
         final long t1 = System.nanoTime();
 

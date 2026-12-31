@@ -194,6 +194,7 @@ static void DrawFrame(int frac)
 }
 
 void latte_console_drain(void);
+void latte_coop_take_up(void);
 void latte_demo_apply(void);
 
 int latte_tick(void)
@@ -218,6 +219,7 @@ int latte_tick(void)
     I_StartFrame();
     latte_console_drain();
     latte_host_boxes_latch();
+    latte_coop_take_up();
     latte_demo_apply();
     TryRunTics();
     DrawFrame(0);
@@ -296,6 +298,7 @@ int latte_get(int what)
         case LATTE_REPLAY_LOST: { extern int latte_replay_lost(void); return latte_replay_lost(); }
         case LATTE_REPLAY_CHECKED: { extern int latte_replay_checked(void); return latte_replay_checked(); }
         case LATTE_LEVEL_EPOCH: { extern int latte_level_epoch; return latte_level_epoch; }
+        case LATTE_SAVE_NOTES: { extern int latte_host_save_notes(void); return latte_host_save_notes(); }
         case LATTE_ENGINE_DEAD: return engine_dead;
         case LATTE_ASPECT_CORRECT: return correct_aspect_ratio;
         case LATTE_SHOW_CURSOR: { extern int latte_cursor_wish; return latte_cursor_wish; }
@@ -314,6 +317,9 @@ int latte_get(int what)
         case LATTE_SPRITE_CLIPPING:
         case LATTE_LIGHT_SHADOWS:
         case LATTE_LIGHT_REACH: { extern int latte_hardware_get(int what); return latte_hardware_get(what); }
+        case LATTE_LOOK_ANGLE: { extern int latte_look_now(int pitch); return latte_look_now(0); }
+        case LATTE_LOOK_PITCH: { extern int latte_look_now(int pitch); return latte_look_now(1); }
+        case LATTE_HOST_STEVES: { extern boolean latte_host_steves(void); return latte_host_steves(); }
         case LATTE_VIEW_CLEARED: { extern int latte_view_cleared(void); return latte_view_cleared(); }
         case LATTE_SHADES_BAKED: { extern int latte_shades_baked(void); return latte_shades_baked(); }
         case LATTE_CONSOLE_AWAY: { extern int latte_console_away(void); return latte_console_away(); }

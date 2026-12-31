@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -693,6 +694,25 @@ public final class SteveConfig {
                 report.add(m, problem + " \"" + (m.text() == null ? m.value : m.text()) + "\"");
             }
         }
+    }
+
+    // from the name, the same in every engine of a shared game. 0: none
+    public static int cardId(String key) {
+        return 1 + (key.hashCode() & 0x1fffffff);
+    }
+
+    public String cardKey(int id) {
+        final List<Node> pacts = new ArrayList<>(Arrays.asList(parts.get("pacts")));
+        cases.forEach(c -> pacts.add(c.get("pacts")));
+        for (Node p : pacts) {
+            final Node cards = p == null ? null : p.get("cards");
+            for (String key : cards == null || cards.map() == null ? Set.<String>of() : cards.map().keySet()) {
+                if (cardId(key) == id) {
+                    return key;
+                }
+            }
+        }
+        return null;
     }
 
     // map: MAP07 or E1M8; skill: 1 to 5; card: the one taken for the level, or null
