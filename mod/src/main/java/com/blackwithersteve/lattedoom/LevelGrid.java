@@ -1,5 +1,6 @@
 package com.blackwithersteve.lattedoom;
 
+import com.blackwithersteve.lattedoom.coop.Games;
 import com.blackwithersteve.lattedoom.engine.LevelData;
 import com.blackwithersteve.lattedoom.engine.Snapshot;
 import com.blackwithersteve.lattedoom.engine.WoofEngine;
@@ -18,17 +19,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.BarrierBlock;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.HalfTransparentBlock;
-import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.shapes.CollisionContext;
-import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -36,7 +30,6 @@ import java.util.List;
 
 public final class LevelGrid {
     private static final int[] NONE = new int[0];
-    private static final int MONSTER = LevelShots.SOLID | LevelShots.SHOOTABLE;
 
     private record Sent(int flags, int[] boxes) {
     }
@@ -117,6 +110,12 @@ public final class LevelGrid {
             || level == null || !LevelWorld.is(mc.level) || !BlockRule.blocksStand(Woof.hardware(), eng.ownView())
             || scene == null || scene.level().epoch != s.epoch) {
             stop(eng);
+            return;
+        }
+        if (Coop.on()) {
+            // a shared game's blocks come to its engines with the tics
+            stand = new Stand(eng, a, s.epoch);
+            NOTES.clear();
             return;
         }
         if (eng != engine || s.epoch != epoch || !a.equals(anchor)) {
@@ -231,14 +230,14 @@ public final class LevelGrid {
         if (GONE.contains(key)) {
             return;
         }
-        final int[] boxes = boxes(anchor, level, pos, state);
+        final int[] boxes = LevelBlocks.boxes(anchor, level, pos, state);
         if (boxes.length == 0) {
             if (MIRROR.remove(key) != null) {
                 engine.setBlock(epoch, pos.getX(), pos.getY(), pos.getZ(), 0, NONE);
             }
             return;
         }
-        final int flags = seeThrough(state.getBlock()) ? 0 : WoofNative.BLOCK_HIDES;
+        final int flags = LevelBlocks.hides(state) ? WoofNative.BLOCK_HIDES : 0;
         final Sent had = MIRROR.get(key);
         if (had == null || had.flags() != flags || !Arrays.equals(had.boxes(), boxes)) {
             MIRROR.put(key, new Sent(flags, boxes));
@@ -246,45 +245,10 @@ public final class LevelGrid {
         }
     }
 
-    private static int[] boxes(FreeCamera.Anchor a, BlockGetter level, BlockPos pos, BlockState state) {
-        final VoxelShape shape = state.getCollisionShape(level, pos, CollisionContext.empty());
-        if (shape.isEmpty()) {
-            return NONE;
-        }
-        final List<AABB> all = shape.toAabbs();
-        final List<AABB> parts = all.size() > WoofNative.BLOCK_BOXES ? List.of(shape.bounds()) : all;
-        final int[] out = new int[parts.size() * BlockBoxes.INTS];
-        for (int i = 0; i < parts.size(); i++) {
-            final AABB b = parts.get(i).move(pos);
-            BlockBoxes.map(a, b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ, out, i * BlockBoxes.INTS);
-        }
-        return out;
-    }
-
-    private static boolean seeThrough(Block b) {
-        return b instanceof HalfTransparentBlock || b instanceof IronBarsBlock || b instanceof BarrierBlock;
-    }
-
     private static boolean refuses(Level level, BlockPos pos, BlockState state) {
         final Stand st = stand;
         final Snapshot s = st == null ? null : st.engine().snapshot();
-        if (s == null || s.epoch != st.epoch() || s.gamestate != Snapshot.GS_LEVEL || s.demoPlayback) {
-            return false;
-        }
-        final int[] b = boxes(st.anchor(), level, pos, state);
-        final int body = s.playerMobj(s.displayPlayer);
-        for (int i = 0; i < s.numMobjs; i++) {
-            if (i == body || (s.mobjFlags(i) & MONSTER) != MONSTER) {
-                continue;
-            }
-            // as latte_blocks.c Radius
-            final long r = s.mobjRadius(i) * 3L / 5, x = s.mobjX(i), y = s.mobjY(i), z = s.mobjZ(i), top = z + s.mobjHeight(i) * 6L / 7;
-            for (int k = 0; k < b.length; k += BlockBoxes.INTS) {
-                if (b[k] < x + r && b[k + 2] > x - r && b[k + 1] < y + r && b[k + 3] > y - r && b[k + 4] < top && b[k + 5] > z) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return s != null && s.epoch == st.epoch() && s.gamestate == Snapshot.GS_LEVEL && !s.demoPlayback
+            && Games.place(st.anchor().ax()) == Games.place(pos.getX()) && LevelPlacing.inMonster(st.anchor(), DoomSolid.things(s), level, pos, state);
     }
 }

@@ -1,6 +1,6 @@
 package com.blackwithersteve.lattedoom.mixin;
 
-import com.blackwithersteve.lattedoom.DoomSolid;
+import com.blackwithersteve.lattedoom.LevelShots;
 import com.blackwithersteve.lattedoom.SteveMove;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -26,7 +26,7 @@ public abstract class EntityMoveMixin {
         target = "Lnet/minecraft/world/entity/Entity;collide(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;"))
     private Vec3 lattedoom$levelFirst(Entity self, Vec3 movement) {
         final Vec3 doom = SteveMove.clip(self, movement);
-        return SteveMove.collided(self, doom, collide(DoomSolid.clip(self, doom)));
+        return SteveMove.collided(self, doom, collide(LevelShots.clip(self, doom)));
     }
 
     @Redirect(method = "move", at = @At(value = "INVOKE",

@@ -836,9 +836,8 @@ boolean P_CheckPosition(mobj_t *thing, fixed_t x, fixed_t y)
 #ifdef LATTE_LIB
   // LATTE: Minecraft's blocks are walls to the marine
   {
-    extern mobj_t *latte_box_mo;
     extern boolean latte_box_blocks(mobj_t *thing, fixed_t x, fixed_t y);
-    if (thing == latte_box_mo && latte_box_blocks(thing, x, y))
+    if (thing->player && latte_box_blocks(thing, x, y))
       return false;
   }
 #endif
@@ -883,11 +882,10 @@ boolean P_CheckPosition(mobj_t *thing, fixed_t x, fixed_t y)
 #ifdef LATTE_LIB
   // LATTE: and floors and ceilings; a gap they closed is not DOOM's escape from a squeeze
   {
-    extern mobj_t *latte_box_mo;
     extern boolean latte_box_heights(mobj_t *thing, fixed_t x, fixed_t y, fixed_t *floorz, fixed_t *ceilingz);
     extern void latte_grid_heights(const mobj_t *thing, fixed_t x, fixed_t y, fixed_t *floorz, fixed_t *ceilingz,
                                    fixed_t *dropoffz);
-    if (thing == latte_box_mo && latte_box_heights(thing, x, y, &tmfloorz, &tmceilingz))
+    if (thing->player && latte_box_heights(thing, x, y, &tmfloorz, &tmceilingz))
       tmunstuck = false;
     latte_grid_heights(thing, x, y, &tmfloorz, &tmceilingz, &tmdropoffz); // LATTE: the level's blocks to every other thing
   }

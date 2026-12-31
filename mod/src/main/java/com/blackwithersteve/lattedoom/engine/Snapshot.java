@@ -2,7 +2,7 @@ package com.blackwithersteve.lattedoom.engine;
 
 // field order and strides mirror engine/latte/latte_export.c
 public final class Snapshot {
-    public static final int HDR = 33;
+    public static final int HDR = 39;
     public static final int SECTOR_STRIDE = 25, SIDE_STRIDE = 16, MOBJ_STRIDE = 32, PLAYER_STRIDE = 32, SKY_STRIDE = 24;
     public static final int MAXPLAYERS = 4;
     public static final int GS_LEVEL = 0;
@@ -154,6 +154,7 @@ public final class Snapshot {
     public int mobjRadius(int i) { return d[mobjBase + i * MOBJ_STRIDE + 15]; }
     public int mobjHeight(int i) { return d[mobjBase + i * MOBJ_STRIDE + 16]; }
     public int mobjType(int i) { return d[mobjBase + i * MOBJ_STRIDE + 17]; }
+    public int mobjPlayer(int i) { return d[mobjBase + i * MOBJ_STRIDE + 18]; }
     public int mobjTranmap(int i) { return d[mobjBase + i * MOBJ_STRIDE + 19]; }
     public int mobjTint(int i) { return d[mobjBase + i * MOBJ_STRIDE + 20]; }
     public int mobjFloorZ(int i) { return d[mobjBase + i * MOBJ_STRIDE + 22]; }
@@ -190,7 +191,17 @@ public final class Snapshot {
     public int skyColor(int s, int layer) { return d[skyBase + s * SKY_STRIDE + 21 + layer * 2] & 0xFF; }
     public int skyBottomColor(int s, int layer) { return d[skyBase + s * SKY_STRIDE + 21 + layer * 2] >> 8 & 0xFF; }
 
+    public boolean playerSteve(int p) { return (d[playerBase + p * PLAYER_STRIDE] & 2) != 0; }
     public int playerMobj(int p) { return d[playerBase + p * PLAYER_STRIDE + 1]; }
+    public boolean isPlayer(int mobj) {
+        for (int p = 0; p < MAXPLAYERS; p++) {
+            if (playerMobj(p) == mobj) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public int playerViewZ(int p) { return d[playerBase + p * PLAYER_STRIDE + 2]; }
     public int playerViewZOld(int p) { return d[playerBase + p * PLAYER_STRIDE + 3]; }
     public int playerPitch(int p) { return d[playerBase + p * PLAYER_STRIDE + 4]; }
@@ -206,6 +217,28 @@ public final class Snapshot {
     public int playerBonusCount(int p) { return d[playerBase + p * PLAYER_STRIDE + 16]; }
     public int playerArmorType(int p) { return d[playerBase + p * PLAYER_STRIDE + 31] >>> 24 & 3; }
     public int playerKeys(int p) { return d[playerBase + p * PLAYER_STRIDE + 31] >>> 26; }
+
+    public boolean handLeads() {
+        return d[33] != 0;
+    }
+
+    // hand: WoofNative.LOOK_ANGLE and LOOK_PITCH, turns the game has not run yet among them
+    public int[] viewAt(int player, int frac, int[] hand) {
+        final int[] v = viewAt(player, frac);
+        if (hand == null || !handLeads()) {
+            return v;
+        }
+        final int mo = playerMobj(player);
+        final boolean lerp = levelInterpolates() && mobjInterp(mo);
+        final int angle = mobjAngle(mo) - d[35];
+        v[3] = (lerp ? Lerp.angle(mobjAngleOld(mo) - d[34], angle, frac) : angle) + hand[0];
+        if ((d[33] & 2) != 0) {
+            final int pitch = playerPitch(player) - d[37], recoil = playerRecoilPitch(player);
+            v[4] = Math.clamp((lerp ? Lerp.fixed(playerPitchOld(player) - d[36], pitch, frac) : pitch) + hand[1], -d[38], d[38])
+                + (lerp ? Lerp.fixed(playerRecoilPitchOld(player), recoil, frac) : recoil);
+        }
+        return v;
+    }
 
     public int[] viewAt(int player, int frac) {
         final int mo = playerMobj(player);

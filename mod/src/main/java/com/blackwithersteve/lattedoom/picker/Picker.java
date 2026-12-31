@@ -40,6 +40,11 @@ public final class Picker {
     private boolean recordLatte = true;
     private static int lastWho = MARINE;
     private boolean asking, wishSteve;
+    // the server's games, null: none run
+    private Shared shared;
+    private boolean onShared;
+    private Shared.Entry joining;
+    private int join;
     private int who;
 
     public Picker(WadLibrary library, String remembered, Path preferred) {
@@ -161,10 +166,19 @@ public final class Picker {
         asking = false;
     }
 
+    private void ask() {
+        asking = true;
+        who = lastWho;
+    }
+
     private void choose() {
         asking = false;
         lastWho = who;
         wishSteve = who == STEVE;
+        if (onShared) {
+            join = joining.id();
+            return;
+        }
         wishNames = List.copyOf(names());
     }
 
@@ -175,6 +189,57 @@ public final class Picker {
             }
         }
         return -1;
+    }
+
+    public Picker withShared(List<Shared.Entry> games) {
+        shared(games);
+        openShared();
+        return this;
+    }
+
+    public void openShared() {
+        onShared = shared != null;
+    }
+
+    public void shared(List<Shared.Entry> games) {
+        if (games.isEmpty()) {
+            asking &= !onShared;
+            onShared = false;
+            shared = null;
+        } else if (shared == null) {
+            shared = new Shared(games);
+        } else {
+            shared.update(games);
+            if (asking && onShared && games.stream().noneMatch(g -> g.id() == joining.id() && g.joinable())) {
+                asking = false;
+            }
+        }
+    }
+
+    public Shared shared() {
+        return onShared ? shared : null;
+    }
+
+    public boolean sharedRun() {
+        return shared != null;
+    }
+
+    // the game to join, 0: none
+    public int takeJoin() {
+        final int j = join;
+        join = 0;
+        return j;
+    }
+
+    private void afterShared() {
+        onShared = !shared.takeNew();
+        final Shared.Entry e = shared.takeJoin();
+        if (e != null && e.asks()) {
+            joining = e;
+            ask();
+        } else if (e != null) {
+            join = e.id();
+        }
     }
 
     public Picker withDemos(Path dir) {
@@ -292,6 +357,11 @@ public final class Picker {
             }
             return;
         }
+        if (onShared) {
+            shared.key(k);
+            afterShared();
+            return;
+        }
         switch (k) {
             case UP -> {
                 if (bottom()) {
@@ -372,7 +442,13 @@ public final class Picker {
                 }
             }
             case DEMOS -> openDemos(null);
-            case RECORD -> openRecord();
+            case RECORD -> {
+                if (shared != null) {
+                    onShared = true;
+                } else {
+                    openRecord();
+                }
+            }
             case MODS -> {
                 final WadFile m = cursorFile();
                 if (m == null) {
@@ -393,8 +469,7 @@ public final class Picker {
             }
             default -> {
                 if (playable()) {
-                    asking = true;
-                    who = lastWho;
+                    ask();
                 }
             }
         }
@@ -449,6 +524,9 @@ public final class Picker {
             who = b < 0 ? who : b;
             return b >= 0;
         }
+        if (onShared) {
+            return shared.hover(fx, fy);
+        }
         final int[] at = itemAt(fx, fy);
         if (at == null) {
             return false;
@@ -486,6 +564,11 @@ public final class Picker {
             }
             return true;
         }
+        if (onShared) {
+            final boolean hit = shared.click(fx, fy, twice);
+            afterShared();
+            return hit;
+        }
         if (!hover(fx, fy)) {
             return false;
         }
@@ -502,6 +585,9 @@ public final class Picker {
         }
         if (asking) {
             return false;
+        }
+        if (onShared) {
+            return shared.scroll(fx, fy, amount);
         }
         for (int p = GAMES; p <= MODS; p++) {
             if (fx >= PANEL_X[p][0] && fx < PANEL_X[p][1] && fy >= PickerFrame.TOP && fy < PickerFrame.BOTTOM) {

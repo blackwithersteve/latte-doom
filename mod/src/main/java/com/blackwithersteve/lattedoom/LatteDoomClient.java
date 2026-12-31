@@ -1,5 +1,6 @@
 package com.blackwithersteve.lattedoom;
 
+import com.blackwithersteve.lattedoom.coop.Seat;
 import com.blackwithersteve.lattedoom.engine.Snapshot;
 import com.blackwithersteve.lattedoom.engine.VideoMirror;
 import com.blackwithersteve.lattedoom.engine.WoofEngine;
@@ -21,17 +22,12 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
-import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.damagesource.DamageTypes;
 import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
@@ -70,17 +66,13 @@ public final class LatteDoomClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        SteveGuard.init();
-        SteveVitals.listen();
         LevelGrid.listen();
+        Coop.listen();
         pickerKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lattedoom.picker", GLFW.GLFW_KEY_M, CATEGORY));
         pickerDoomKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lattedoom.picker_doom", GLFW.GLFW_KEY_HOME, CATEGORY));
         useKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lattedoom.use", GLFW.GLFW_KEY_R, CATEGORY));
         switchKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lattedoom.switch", GLFW.GLFW_KEY_V, CATEGORY));
         consoleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lattedoom.console", GLFW.GLFW_KEY_GRAVE_ACCENT, CATEGORY));
-        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
-            !(entity instanceof ServerPlayer && entity.level().dimension().equals(LevelWorld.KEY)
-                && source.is(DamageTypes.FALL)));
         LatteCommands.register();
         HudElementRegistry.addFirst(Identifier.fromNamespaceAndPath("lattedoom", "steve_mode"), (g, delta) -> SteveMode.draw(g));
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("lattedoom", "melt"), (g, delta) -> {
@@ -137,15 +129,11 @@ public final class LatteDoomClient implements ClientModInitializer {
                 e.presented(!SteveHud.screen(), null);
             }
         });
-        ServerLifecycleEvents.SERVER_STARTED.register(LevelBlocks::load);
-        ServerLifecycleEvents.SERVER_STOPPING.register(LevelWorld::stopping);
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> LevelWorld.sendBack(server, handler.player));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
             if (Woof.engine() != null) {
                 stop();
             }
         }));
-        ServerLifecycleEvents.BEFORE_SAVE.register((server, flush, force) -> LevelBlocks.save(server));
         ClientTickEvents.END_CLIENT_TICK.register(LatteDoomClient::tick);
         ClientPreAttackCallback.EVENT.register(SteveFight::preAttack);
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> stop());
@@ -205,8 +193,9 @@ public final class LatteDoomClient implements ClientModInitializer {
                 openScreen();
             }
         }
+        share(client);
         final WoofEngine engine = Woof.engine();
-        if (steveStart && Woof.running()) {
+        if (steveStart && screenWanted == 0 && Woof.running() && engine.coopThere()) {
             final Snapshot s = engine.snapshot();
             if (s != null && s.gamestate == Snapshot.GS_LEVEL && !s.demoPlayback) {
                 steveStart = false;
@@ -286,6 +275,14 @@ public final class LatteDoomClient implements ClientModInitializer {
     }
 
     private static void boot(WadLibrary.Plan plan, List<String> more, boolean replace, FromDemos watch, boolean steve) {
+        boot(plan, more, replace, watch, steve, null);
+    }
+
+    static void boot(WadLibrary.Plan plan, List<String> more, Seat seat) {
+        boot(plan, more, true, null, seat.steve(), seat);
+    }
+
+    private static void boot(WadLibrary.Plan plan, List<String> more, boolean replace, FromDemos watch, boolean steve, Seat seat) {
         final Minecraft mc = Minecraft.getInstance();
         mc.execute(() -> {
             if (Woof.running() && !replace) {
@@ -300,7 +297,7 @@ public final class LatteDoomClient implements ClientModInitializer {
                     if (mc.gui.screen() instanceof DoomScreen) {
                         mc.gui.setScreen(null);
                     }
-                    Woof.end().stop();
+                    Coop.end(Woof.end(), seat);
                 }
                 final Path natives = Natives.unpack();
                 Natives.sweep(natives);
@@ -313,6 +310,9 @@ public final class LatteDoomClient implements ClientModInitializer {
                 }
                 if (watch != null) {
                     launch = launch.withExtra(DemoFile.forDemo(launch.extra));
+                }
+                if (seat != null) {
+                    launch = launch.withExtra(List.of());
                 }
                 if (launch.iwad == null) {
                     Latte.chat("no IWAD: set iwad= in config/latte-doom/launch.txt");
@@ -331,7 +331,10 @@ public final class LatteDoomClient implements ClientModInitializer {
                 videoMirror.start(WINDOW, e.nativeApi()::setHostVideo);
                 final int maxPitch = launch.maxPitch;
                 steveStart = steve;
-                SteveConfigs.begin(e, launch);
+                SteveConfigs.begin(e, launch, seat);
+                if (seat != null) {
+                    Coop.prepare(e, seat);
+                }
                 final int rc = e.init(launch.args(args), launch.baseDir, window.getWidth(), window.getHeight(), n -> {
                     n.setMaxPitch(maxPitch);
                     loadReplay(n, more);
@@ -343,6 +346,7 @@ public final class LatteDoomClient implements ClientModInitializer {
                     steveStart = false;
                     Latte.chat("Woof failed to start (" + rc + "): " + e.endMessage() + " " + e.nativeApi().lastError());
                     e.stop();
+                    Coop.leave();
                     return;
                 }
                 if (watch != null && !watch.recording()) {
@@ -356,16 +360,25 @@ public final class LatteDoomClient implements ClientModInitializer {
                 Latte.chat("Woof running: " + (watch == null ? "" : (watch.recording() ? "recording " : "the demo ") + watch.name() + ", ")
                     + (plan != null ? plan.summary()
                     : launch.iwad.getFileName() + (launch.pwads.isEmpty() ? "" : " + " + launch.pwads.size() + " PWAD(s)")));
-                if (Voidworld.enter(mc)) {
+                if (seat != null) {
+                    Coop.up(e, plan);
+                    if (LevelWorld.is(mc.level)) {
+                        mc.gui.setScreen(new WoofScreen(e));
+                    } else {
+                        screenWanted = 1;
+                    }
+                } else if (Voidworld.enter(mc)) {
                     screenWanted = 1;
                 } else {
                     openScreen();
                 }
             } catch (IOException ex) {
                 steveStart = false;
+                Coop.leave();
                 Latte.chat("Woof start failed: " + ex.getMessage());
             } catch (RuntimeException ex) {
                 steveStart = false;
+                Coop.leave();
                 Latte.chat("Woof start failed: " + ex);
                 ex.printStackTrace();
             }
@@ -408,6 +421,22 @@ public final class LatteDoomClient implements ClientModInitializer {
         }
     }
 
+    private record Alone(WadLibrary.Plan plan, Wish wish) {
+    }
+
+    private static Alone alone;
+
+    private static void share(Minecraft mc) {
+        final Alone was = alone;
+        final WoofEngine e = Woof.engine();
+        final Snapshot s = was == null || e == null || !e.running() || Coop.on() || !Coop.served() ? null : e.snapshot();
+        if (s == null || s.gamestate != Snapshot.GS_LEVEL || s.demoPlayback || s.demoRecording || fromDemos != null) {
+            return;
+        }
+        alone = null;
+        Coop.start(was.plan(), was.wish(), Steve.on(), true);
+    }
+
     static void play(Wish wish) {
         play(wish, false);
     }
@@ -424,7 +453,12 @@ public final class LatteDoomClient implements ClientModInitializer {
                 Latte.chat("  " + note);
             }
             Files.writeString(launch.baseDir.resolve("last-play.txt"), wish.text());
-            boot(plan, new ArrayList<>(wish.args()), true, null, steve);
+            if (Coop.served()) {
+                Coop.start(plan, wish, steve, false);
+            } else {
+                boot(plan, new ArrayList<>(wish.args()), true, null, steve);
+                alone = new Alone(plan, wish);
+            }
         } catch (IOException e) {
             Latte.chat("cannot play that: " + e.getMessage());
         }
@@ -563,8 +597,13 @@ public final class LatteDoomClient implements ClientModInitializer {
             final Path last = launch.baseDir.resolve("last-play.txt");
             final String remembered = back != null ? back.from() : Files.exists(last) ? Files.readString(last).trim() : null;
             final Picker picker = new Picker(library(), remembered, launch.iwad).withDemos(demoDir()).withRecordMode(recordLatte(launch));
+            if (Coop.served()) {
+                Coop.shared(picker.library, Coop.games(), picker::shared);
+            }
             if (back != null) {
                 picker.openDemos(back.chosen());
+            } else {
+                picker.openShared();
             }
             mc.gui.setScreen(new PickerScreen(picker, backToDoom));
         } catch (IOException | RuntimeException e) {
@@ -654,6 +693,7 @@ public final class LatteDoomClient implements ClientModInitializer {
 
     public static void stop() {
         fromDemos = null;
+        alone = null;
         steveStart = false;
         SteveMode.forget();
         SteveMode.newEngine();
@@ -664,5 +704,6 @@ public final class LatteDoomClient implements ClientModInitializer {
             e.stop();
             Latte.chat("Woof stopped");
         }
+        Coop.leave();
     }
 }

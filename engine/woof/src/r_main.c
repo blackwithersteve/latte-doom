@@ -773,6 +773,11 @@ void R_SetupFrame (player_t *player)
     }
   }
 
+#ifdef LATTE_LIB
+  extern void latte_look_view(const player_t *player, boolean lerp, angle_t *angle, fixed_t *pitch);
+  latte_look_view(player, uncapped && camera_ready, &viewangle, &pitch); // LATTE: in a shared game the hand leads the tics
+#endif
+
   {
     // LATTE: the software renderer shears; level when it only walks, 60 at most
     extern boolean latte_map_only;

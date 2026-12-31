@@ -1,5 +1,6 @@
 package com.blackwithersteve.lattedoom;
 
+import com.blackwithersteve.lattedoom.coop.Listed;
 import com.blackwithersteve.lattedoom.wads.WadFile;
 import com.blackwithersteve.lattedoom.wads.WadLibrary;
 import com.mojang.brigadier.Command;
@@ -34,6 +35,13 @@ final class LatteCommands {
                     .then(ClientCommands.argument("files", StringArgumentType.greedyString())
                         .suggests((ctx, builder) -> suggestFiles(builder))
                         .executes(run(ctx -> LatteDoomClient.play(StringArgumentType.getString(ctx, "files"))))))
+                .then(ClientCommands.literal("games").executes(run(ctx -> games())))
+                .then(ClientCommands.literal("join")
+                    .then(ClientCommands.argument("game", IntegerArgumentType.integer(1))
+                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(Coop.games().stream().map(g -> Integer.toString(g.id())), builder))
+                        .executes(run(ctx -> Coop.join(IntegerArgumentType.getInteger(ctx, "game"), false)))
+                        .then(ClientCommands.literal("marine").executes(run(ctx -> Coop.join(IntegerArgumentType.getInteger(ctx, "game"), false))))
+                        .then(ClientCommands.literal("steve").executes(run(ctx -> Coop.join(IntegerArgumentType.getInteger(ctx, "game"), true))))))
                 .then(ClientCommands.literal("screen").executes(run(ctx -> Minecraft.getInstance().execute(LatteDoomClient::toMarine))))
                 .then(ClientCommands.literal("steve").executes(run(ctx -> steve())))
                 .then(ClientCommands.literal("config")
@@ -62,6 +70,20 @@ final class LatteCommands {
         final boolean back = mc.gui.screen() instanceof DoomScreen && Woof.running();
         // after the chat screen closes
         mc.execute(() -> LatteDoomClient.openPicker(back));
+    }
+
+    private static void games() {
+        if (!Coop.served()) {
+            Latte.chat("no DOOM games here");
+            return;
+        }
+        if (Coop.games().isEmpty()) {
+            Latte.chat("no games yet, start one with /latte play <file>");
+        }
+        for (Listed g : Coop.games()) {
+            Latte.chat("  " + g.id() + "  " + g.name() + (g.level().isEmpty() ? "" : " " + g.level()) + "  " + g.players().size() + "/" + g.most()
+                + (g.players().isEmpty() ? "" : "  " + String.join(", ", g.players())));
+        }
     }
 
     private static void wads() {

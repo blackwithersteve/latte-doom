@@ -70,6 +70,10 @@ enum
     LATTE_REPLAY_LOST,    // 1 + the first tic out of step with the recording, 0 in step
     LATTE_REPLAY_CHECKED,
     LATTE_LEVEL_EPOCH,    // counts the levels set up
+    LATTE_SAVE_NOTES,     // counts the saves and loads the host was told of
+    LATTE_LOOK_ANGLE,     // the hand's turns so far, those the game has not run among them; the snapshot has the rest
+    LATTE_LOOK_PITCH,
+    LATTE_HOST_STEVES,    // 1: a living Steve is in the game
 };
 enum
 {
@@ -238,7 +242,7 @@ enum
 {
     LATTE_RUN_SERIAL, LATTE_RUN_SHOWN, LATTE_RUN_LANDED, LATTE_RUN_KILLS, LATTE_RUN_ITEMS, LATTE_RUN_SECRETS, LATTE_RUN_PAR,
     LATTE_RUN_WAITING, LATTE_RUN_BAR_X, LATTE_RUN_BAR_Y, LATTE_RUN_BAR_W, LATTE_RUN_BAR_H, LATTE_RUN_CARD, LATTE_RUN_TOTAL,
-    LATTE_RUN_SHARE, LATTE_RUN_PCT_KILLS, LATTE_RUN_PCT_ITEMS, LATTE_RUN_PCT_SECRETS, LATTE_RUN_UNDER_PAR, LATTE_RUN_INTS
+    LATTE_RUN_SHARE, LATTE_RUN_PCT_KILLS, LATTE_RUN_PCT_ITEMS, LATTE_RUN_PCT_SECRETS, LATTE_RUN_UNDER_PAR, LATTE_RUN_HELD, LATTE_RUN_INTS
 };
 // thousandths: TAKEN to MONSTER_HEALTH, LIGHT, END_SHARE; RISE_CHANCE of 256; RISE_AFTER in tics
 enum
@@ -259,7 +263,7 @@ LATTE_API void latte_set_configs_hook(latte_configs_hook_t hook);
 LATTE_API void latte_set_configs(const char *names, int count, int active);
 LATTE_API int latte_run_state(int *out, int cap);
 LATTE_API int latte_run_next(char *out, int cap);
-// card: the host's own number for the card taken, 1 to 1023, 0 none
+// card: the host's own number for the card taken, 1 on, 0 none
 LATTE_API void latte_post_run_go(int card);
 LATTE_API void latte_post_host_xp(int level);
 // since the last call; each: kind, two values, x, y, z
@@ -307,9 +311,36 @@ enum { LATTE_BOX_INTS = 6, LATTE_BOX_MAX = 1024 };
 LATTE_API int latte_set_block_boxes(int epoch, const int *boxes, int n);
 void latte_host_boxes_latch(void);
 void latte_host_boxes_reloaded(void);
+// a save written or a game loaded, by its file. out3: number, kind, level epoch. Returns the path's length, 0 too long, -1 none
+enum { LATTE_NOTE_SAVED = 1, LATTE_NOTE_LOADED };
+LATTE_API int latte_host_save_note(int after, int *out3, char *path, int cap);
+void latte_host_saved(const char *path);
+void latte_host_loaded(const char *path);
 // boxes as latte_set_block_boxes takes them; n 0 removes the block
 enum { LATTE_BLOCK_HIDES = 1, LATTE_BLOCK_BOXES = 16 };
 LATTE_API int latte_set_block(int epoch, int x, int y, int z, int flags, const int *boxes, int n);
 LATTE_API int latte_clear_blocks(int epoch);
+
+// co-op, on the engine's thread, before latte_init. settings: another engine's latte_coop_settings, none to start the game
+enum { LATTE_HOST_RECORD_MAX = 704, LATTE_COOP_RECORD_MAX = 1024, LATTE_COOP_SETTINGS_MAX = 256 };
+LATTE_API void latte_coop_begin(int me, int mask, const unsigned char *settings, int n);
+LATTE_API int latte_coop_settings(unsigned char *out, int cap);
+// this engine's next record, for the host to carry; its length, 0 when none waits, -1 when cap is short
+LATTE_API int latte_coop_take(unsigned char *out, int cap);
+// a tic's set: a mask byte of the players, then for each a count byte and that many records, a u16 length and bytes each
+// after them the server's: a kind byte, a u16 length and bytes. SAVE: a player byte. BLOCK: latte_set_block's arguments as ints
+// 1: not now, too many sets wait
+enum { LATTE_SET_SAVE = 1, LATTE_SET_BLOCK };
+LATTE_API int latte_coop_put(const unsigned char *set, int n);
+// a save a set asked of this engine: its length (cap short: nothing taken), 0 none, -1 asked between levels, to ask again
+// before the shutdown of a game played alone: latte_coop_saved then has it
+LATTE_API void latte_coop_hand_over(void);
+LATTE_API int latte_coop_saved(unsigned char *out, int cap);
+// another engine's save, taken up at the next tick; the sets go on from its tic
+LATTE_API int latte_coop_load(const unsigned char *in, int n);
+// out4: the tic to run next, whether this player is in, the sets received, the levels so far
+LATTE_API int latte_coop_state(int *out4);
+// out2: the game's hash after the tic, kept for the last 256
+LATTE_API int latte_coop_hash(int tic, int *out2);
 
 #endif

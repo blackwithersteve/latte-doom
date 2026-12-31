@@ -7,6 +7,7 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.pig.Pig;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.monster.spider.Spider;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.Level;
@@ -16,10 +17,8 @@ public final class SteveStrike {
 
     public enum Kind { PLAIN, UNDEAD, SPIDER }
 
-    public record Hit(float damage, int fireTicks) {
-        public int doom() {
-            return SteveStrike.doom(damage);
-        }
+    // doom: in DOOM's health
+    public record Hit(float damage, int fireTicks, int doom) {
     }
 
     // on the client a hurt is Minecraft's guess at a hit and carries no damage
@@ -30,8 +29,8 @@ public final class SteveStrike {
     private SteveStrike() {
     }
 
-    public static int doom(float damage) {
-        final double dealt = SteveSpoils.level.damageDealt;
+    public static int doom(Player by, float damage) {
+        final double dealt = SteveSpoils.rules(by).damageDealt;
         return damage <= 0 || dealt <= 0 ? 0 : Math.max(1, (int) Math.round(damage * SCALE * dealt));
     }
 
@@ -49,7 +48,7 @@ public final class SteveStrike {
         final LivingEntity before = player.getLastHurtMob();
         player.attack(standIn);
         player.setLastHurtMob(before);
-        return new Hit(hurt[0], standIn.getRemainingFireTicks());
+        return new Hit(hurt[0], standIn.getRemainingFireTicks(), doom(player, hurt[0]));
     }
 
     public static LivingEntity standIn(Level level, Kind kind, double x, double y, double z, Hurt hurt) {

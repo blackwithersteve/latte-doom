@@ -1384,7 +1384,12 @@ boolean G_Responder(event_t* ev)
   //
   // killough 11/98: don't autorepeat spy mode switch
 
+#ifdef LATTE_LIB
+  extern boolean latte_coop; // LATTE: in co-op each looks through his own eyes
+  if (!latte_coop && M_InputActivated(input_spy) && netgame && (demoplayback || !deathmatch) &&
+#else
   if (M_InputActivated(input_spy) && netgame && (demoplayback || !deathmatch) &&
+#endif
       gamestate == GS_LEVEL)
     {
 	  do                                          // spy mode
@@ -2353,6 +2358,9 @@ static const char *saveg_versions[] =
 };
 
 static char *savename = NULL;
+#ifdef LATTE_LIB
+static boolean latte_joiner; // LATTE: a save or a load is a co-op joiner's, no word of it to anyone
+#endif
 
 //
 // killough 5/15/98: add forced loadgames, which allow user to override checks
@@ -2694,7 +2702,16 @@ static void DoSaveGame(char *name)
     }
     else
     {
+#ifdef LATTE_LIB
+        extern void latte_host_saved(const char *path);
+        if (!latte_joiner) // LATTE: a player's own save
+        {
+            displaymsg("%s", DEH_String(GGSAVED));
+            latte_host_saved(name); // LATTE: the host keeps the level's blocks beside the save
+        }
+#else
         displaymsg("%s", DEH_String(GGSAVED));
+#endif
     }
 
     Z_Free(savebuffer); // killough
@@ -2705,6 +2722,28 @@ static void DoSaveGame(char *name)
 
     I_ResetDRS();
 }
+
+#ifdef LATTE_LIB
+// LATTE: co-op's joiner, the game saved for him and taken up by him
+void latte_coop_save_game(char *name)
+{
+  latte_joiner = true;
+  DoSaveGame(name);
+  latte_joiner = false;
+}
+
+static boolean DoLoadGame(boolean do_load_autosave);
+
+boolean latte_coop_load_game(const char *name)
+{
+  free(savename);
+  savename = M_StringDuplicate(name);
+  latte_joiner = true;
+  const boolean ok = DoLoadGame(false);
+  latte_joiner = false;
+  return ok;
+}
+#endif
 
 static void G_DoSaveGame(void)
 {
@@ -3054,7 +3093,11 @@ static boolean DoLoadGame(boolean do_load_autosave)
     // [crispy] loaded game must always be single player.
     // Needed for ability to use a further game loading, as well as
     // cheat codes and other single player only specifics.
+#ifdef LATTE_LIB
+    if (!command_loadgame && !latte_joiner) // LATTE: a joiner's game stays a shared one
+#else
     if (!command_loadgame)
+#endif
     {
         netdemo = false;
         netgame = false;
@@ -3178,6 +3221,13 @@ static boolean DoLoadGame(boolean do_load_autosave)
     const boolean saved_automapactive = automapactive;
     ST_Start();
     AM_EnableFullAutomap(saved_automapactive);
+#ifdef LATTE_LIB
+    extern void latte_host_loaded(const char *path);
+    if (!latte_joiner) // LATTE: a player's own load
+    {
+        latte_host_loaded(savename); // LATTE: the host puts back the blocks kept beside the save
+    }
+#endif
 
     return true;
 }
@@ -3440,6 +3490,13 @@ void G_Ticker(void)
 
 	      if (netgame && !netdemo && !(gametic%ticdup) )
 		{
+#ifdef LATTE_LIB
+		  extern boolean latte_coop;
+		  if (latte_coop)
+		    {
+		      cmd->consistancy = consistancy[i][buf]; // LATTE: co-op has its own check
+		    }
+#endif
 		  if (gametic > BACKUPTICS
 		      && consistancy[i][buf] != cmd->consistancy)
 		    I_Error ("consistency failure (%i should be %i)",
@@ -3762,6 +3819,15 @@ void G_DoReborn(int playernum)
     {                               // respawn at the start
       int i;
 
+#ifdef LATTE_LIB
+      extern boolean latte_coop;
+      extern void latte_coop_spawn(int player);
+      if (latte_coop)
+        {
+          latte_coop_spawn(playernum); // LATTE: where there is room, also on a map with one start
+          return;
+        }
+#endif
       // first dissasociate the corpse
       players[playernum].mo->player = NULL;
 

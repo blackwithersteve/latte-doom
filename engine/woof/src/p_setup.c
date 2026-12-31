@@ -1308,6 +1308,11 @@ void P_SetupLevel(int episode, int map_num, skill_t skill)
       break;
   }
 
+#ifdef LATTE_LIB
+  extern void latte_coop_things(void);
+  latte_coop_things(); // LATTE: co-op's players the map has no start for
+#endif
+
   // if deathmatch, randomly spawn the active players
   if (deathmatch)
   {

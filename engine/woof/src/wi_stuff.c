@@ -1970,6 +1970,10 @@ static void WI_updateNetgameStats(void)
         else
           if (ng_state == 10)
             {
+#ifdef LATTE_LIB
+              extern boolean latte_tally_step(boolean pressed);
+              acceleratestage = latte_tally_step(acceleratestage); // LATTE: a shared level goes on when all are ready
+#endif
               if (acceleratestage)
                 {
                   S_StartSound(0, sfx_sgcock);
@@ -1991,6 +1995,10 @@ static void WI_updateNetgameStats(void)
                     cnt_pause = TICRATE;
                   }
               }
+#ifdef LATTE_LIB
+  extern void latte_tally_counted(int state);
+  latte_tally_counted(ng_state); // LATTE: how far the co-op table has counted
+#endif
 }
 
 
@@ -2052,6 +2060,10 @@ static void WI_drawNetgameStats(void)
 
       y += WI_SPACINGY;
     }
+#ifdef LATTE_LIB
+  extern void latte_tally_waits(void);
+  latte_tally_waits(); // LATTE: for how many the next level waits
+#endif
 }
 
 static void WI_overlayNetgameStats(void)

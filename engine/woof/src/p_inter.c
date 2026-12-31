@@ -306,6 +306,11 @@ void P_TouchSpecialThing(mobj_t *special, mobj_t *toucher)
   sound = sfx_itemup;
   player = toucher->player;
 
+  // Dead thing touching.
+  // Can happen with a sliding player corpse.
+  if (toucher->health <= 0)
+    return;
+
 #ifdef LATTE_LIB
   // LATTE: Vitality and Plating raise the caps
   extern int latte_host_health_cap(const player_t *player, int doom), latte_host_armor_cap(const player_t *player, int doom);
@@ -317,11 +322,6 @@ void P_TouchSpecialThing(mobj_t *special, mobj_t *toucher)
 #define deh_max_soulsphere latte_soul
 #define deh_max_armor latte_armor
 #endif
-
-  // Dead thing touching.
-  // Can happen with a sliding player corpse.
-  if (toucher->health <= 0)
-    return;
 
 #ifdef LATTE_LIB
   extern boolean latte_host_salvages(mobj_t *special, const player_t *player);

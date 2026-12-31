@@ -3,6 +3,7 @@ package com.blackwithersteve.lattedoom;
 import com.blackwithersteve.lattedoom.config.SteveConfig;
 import com.blackwithersteve.lattedoom.config.SteveLevel;
 import com.blackwithersteve.lattedoom.engine.Lerp;
+import com.blackwithersteve.lattedoom.coop.Net;
 import com.blackwithersteve.lattedoom.engine.Snapshot;
 import com.blackwithersteve.lattedoom.engine.WoofEngine;
 import com.blackwithersteve.lattedoom.engine.WoofNative;
@@ -16,17 +17,15 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
-import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.UUID;
 
 final class SteveMode {
     static final String IN_BLOCK = "the marine stands inside a block";
@@ -37,14 +36,6 @@ final class SteveMode {
     private static boolean menuHold;
     private static boolean overlay;
     private static boolean relightTold;
-    // called on the server thread; the engine is the client thread's
-    private static final SteveVitals.Doom MEND = (epoch, kind, amount) -> Minecraft.getInstance().execute(() -> {
-        final WoofEngine eng = Woof.engine();
-        if (eng != null && eng.running()) {
-            eng.nativeApi().postHostMend(epoch, kind, amount);
-        }
-    });
-
     static String enter(WoofEngine engine) {
         final LocalPlayer p = Minecraft.getInstance().player;
         final Snapshot snap = engine.snapshot();
@@ -90,8 +81,8 @@ final class SteveMode {
         if (snap.demoPlayback) {
             return "a demo is playing";
         }
-        if (mc.getSingleplayerServer() == null) {
-            return "single player only for now";
+        if (mc.getSingleplayerServer() == null && !Coop.on()) {
+            return "this server holds no DOOM games";
         }
         final int marine = snap.playerMobj(snap.displayPlayer);
         if (marine < 0 || marine >= snap.numMobjs) {
@@ -150,9 +141,18 @@ final class SteveMode {
 
     static void levelBlocks(Minecraft mc) {
         final Snapshot snap = runningSnapshot();
+        if (Coop.on()) {
+            if (snap != null) {
+                Coop.tick(Woof.engine(), snap);
+            }
+            return;
+        }
+        LevelSaves.take(mc);
+        LevelSaves.keep(mc, clearedEpoch, false);
         if (snap != null && snap.gamestate == Snapshot.GS_LEVEL && !snap.demoPlayback && snap.epoch != clearedEpoch && LevelWorld.is(mc.level)) {
             clearedEpoch = snap.epoch;
-            Voidworld.clearLevel(mc);
+            Voidworld.clearLevel(mc, LevelSaves.loadedFile(snap.epoch), snap.epoch, FreeCamera.anchorFor(snap).ay());
+            LevelSaves.keep(mc, clearedEpoch, false);
         }
     }
 
@@ -162,13 +162,18 @@ final class SteveMode {
     }
 
     static void newEngine() {
+        if (Coop.on()) {
+            return;
+        }
+        LevelSaves.take(Minecraft.getInstance());
+        LevelSaves.keep(Minecraft.getInstance(), clearedEpoch, true);
         clearedEpoch = Integer.MIN_VALUE;
     }
 
     static void pinForMarine(Minecraft mc) {
         final LocalPlayer p = mc.player;
         if (Steve.anchor() != null || !MarineView.enabled || !(mc.gui.screen() instanceof DoomScreen) || p == null || !p.isAlive()
-            || mc.getSingleplayerServer() == null || !LevelWorld.is(mc.level)) {
+            || !LevelWorld.is(mc.level)) {
             return;
         }
         final Snapshot snap = runningSnapshot();
@@ -265,11 +270,11 @@ final class SteveMode {
             return;
         }
         SteveRun.tick(mc, engine, snap);
-        final boolean paused = Steve.on() && mc.isPaused();
+        final boolean paused = Steve.on() && (mc.isPaused() || LevelSaves.pauses(snap.epoch));
         engine.nativeApi().postHostPause(paused);
         final boolean menu = Steve.on() && snap.menuActive;
         if (menu || snap.gamestate != Snapshot.GS_LEVEL || snap.demoPlayback || engine.scene() == null
-            || engine.scene().level().epoch != snap.epoch) {
+            || engine.scene().level().epoch != snap.epoch || LevelSaves.holds(snap.epoch)) {
             if (!holding) {
                 holding = true;
                 menuHold = menu && snap.gamestate == Snapshot.GS_LEVEL && !snap.demoPlayback;
@@ -317,46 +322,31 @@ final class SteveMode {
     }
 
     private static void vitals(Minecraft mc, Snapshot snap) {
-        final IntegratedServer server = mc.getSingleplayerServer();
-        if (!Steve.on() || server == null || mc.player == null) {
-            return;
+        if (Steve.on() && mc.player != null) {
+            Coop.say(Net.VITALS, b -> b.writeVarInt(snap.epoch).writeVarInt(SteveMove.dead(snap) ? 0 : snap.playerHealth(snap.displayPlayer)));
         }
-        final UUID id = mc.player.getUUID();
-        final int epoch = snap.epoch, health = SteveMove.dead(snap) ? 0 : snap.playerHealth(snap.displayPlayer);
-        server.execute(() -> {
-            final ServerPlayer sp = server.getPlayerList().getPlayer(id);
-            if (sp != null && sp.level().dimension().equals(LevelWorld.KEY)) {
-                SteveVitals.mirror(sp, epoch, health, MEND);
-            }
-        });
     }
 
     private static void spoils(Minecraft mc, WoofEngine eng) {
         final int[] ev = eng.takeHostEvents();
-        final IntegratedServer server = mc.getSingleplayerServer();
-        if (ev.length == 0 || server == null || mc.player == null) {
+        if (ev.length == 0 || mc.player == null) {
             return;
         }
         voices(mc, ev, mc.player.getX(), mc.player.getY(), mc.player.getZ());
-        final UUID id = mc.player.getUUID();
         for (int i = 0; i + WoofNative.HOST_EVENT_INTS <= ev.length; i += WoofNative.HOST_EVENT_INTS) {
             final int kind = ev[i], v = ev[i + 1], w = ev[i + 2];
             final double x = Steve.anchor().worldX(ev[i + 3] / 65536.0), y = Steve.anchor().worldY(ev[i + 5] / 65536.0);
             final double z = Steve.anchor().worldZ(ev[i + 4] / 65536.0);
-            final SteveLevel.Monster monster = kind == WoofNative.HOST_EVENT_KILL ? monster(eng, v, w) : null;
-            server.execute(() -> {
-                final ServerPlayer sp = server.getPlayerList().getPlayer(id);
-                if (sp == null || !sp.level().dimension().equals(LevelWorld.KEY)) {
-                    return;
-                }
-                switch (kind) {
-                    case WoofNative.HOST_EVENT_PICKUP -> SteveSpoils.salvage(sp, v, (w & 1) != 0, (w & 2) != 0, x, y, z);
-                    case WoofNative.HOST_EVENT_KILL -> SteveSpoils.killed(sp, monster, x, y, z);
-                    case WoofNative.HOST_EVENT_BLOCKED -> SteveSpoils.blocked(sp, v);
-                    case WoofNative.HOST_EVENT_STRUCK -> SteveGuard.wear(sp, v, w);
-                    case WoofNative.HOST_EVENT_FELLED -> SteveSpoils.felled(sp, v, x, y, z);
-                    default -> {
-                    }
+            if (kind == WoofNative.HOST_EVENT_HURT || kind == WoofNative.HOST_EVENT_DIED) {
+                continue;
+            }
+            Coop.say(Net.EVENT, b -> {
+                b.writeVarInt(kind).writeVarInt(v).writeVarInt(w).writeDouble(x).writeDouble(y).writeDouble(z);
+                if (kind == WoofNative.HOST_EVENT_KILL) {
+                    final SteveLevel.Monster m = monster(eng, v, w);
+                    b.writeNullable(m.name(), FriendlyByteBuf::writeUtf);
+                    b.writeVarInt(m.health()).writeVarInt(m.doomednum());
+                    b.writeNullable(m.sprite(), FriendlyByteBuf::writeUtf);
                 }
             });
         }

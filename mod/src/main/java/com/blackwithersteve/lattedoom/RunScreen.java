@@ -1,7 +1,10 @@
 package com.blackwithersteve.lattedoom;
 
+import com.blackwithersteve.lattedoom.config.SteveConfig;
 import com.blackwithersteve.lattedoom.config.SteveLevel;
+import com.blackwithersteve.lattedoom.coop.Net;
 import com.blackwithersteve.lattedoom.engine.WoofEngine;
+import com.blackwithersteve.lattedoom.engine.WoofNative;
 import com.blackwithersteve.lattedoom.picker.PickerArt;
 import com.blackwithersteve.lattedoom.run.Altar;
 import com.blackwithersteve.lattedoom.run.AltarFrame;
@@ -15,9 +18,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
@@ -26,7 +27,6 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
-import java.util.UUID;
 
 final class RunScreen extends FrameScreen {
     private static final Identifier BAR = Identifier.withDefaultNamespace("hud/experience_bar_background"),
@@ -37,7 +37,7 @@ final class RunScreen extends FrameScreen {
     private final String next;
     private final SteveLevel level;
     private Pact pact, dealt;
-    private int chosen; // SteveConfigs.cardId
+    private int chosen; // SteveConfig.cardId
     private boolean done;
 
     private RunScreen(WoofEngine engine, PickerArt art, LocalPlayer p, SteveLevel level) {
@@ -74,10 +74,7 @@ final class RunScreen extends FrameScreen {
     private List<Pact.Card> hand() {
         final List<Pact.Card> deck = new ArrayList<>();
         for (SteveLevel.Card c : level.deck) {
-            final int id = SteveConfigs.cardId(c.key);
-            if (id > 0) {
-                deck.add(Pact.card(id, c));
-            }
+            deck.add(Pact.card(SteveConfig.cardId(c.key), c));
         }
         return Pact.deal(deck, level.dealt, new Random());
     }
@@ -104,6 +101,11 @@ final class RunScreen extends FrameScreen {
     public void tick() {
         final LocalPlayer p = Minecraft.getInstance().player;
         if (p == null || !engine.running()) {
+            Minecraft.getInstance().gui.setScreen(null);
+            return;
+        }
+        if (engine.runState()[WoofNative.RUN_WAITING] == 0) {
+            done = true;
             Minecraft.getInstance().gui.setScreen(null);
             return;
         }
@@ -246,20 +248,8 @@ final class RunScreen extends FrameScreen {
     }
 
     private void buy(int slot, String key) {
-        final Minecraft mc = Minecraft.getInstance();
-        final IntegratedServer server = mc.getSingleplayerServer();
-        if (server == null || mc.player == null) {
-            return;
-        }
-        mc.getSoundManager().play(SimpleSoundInstance.forUI(key.equals(SteveAltar.REPAIR) ? SoundEvents.ANVIL_USE
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(key.equals(SteveAltar.REPAIR) ? SoundEvents.ANVIL_USE
             : SoundEvents.ENCHANTMENT_TABLE_USE, 1.0f));
-        final UUID id = mc.player.getUUID();
-        server.execute(() -> {
-            final ServerPlayer sp = server.getPlayerList().getPlayer(id);
-            final String no = sp == null ? "no player" : SteveAltar.buy(sp, slot, key);
-            if (no != null) {
-                Latte.LOG.info("the altar did not sell {} for slot {}: {}", key, slot, no);
-            }
-        });
+        Coop.say(Net.BUY, b -> b.writeVarInt(slot).writeUtf(key));
     }
 }

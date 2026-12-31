@@ -609,6 +609,10 @@ static void Execute(const char *line)
         }
         RunCheat(c, params);
     }
+    else if (netgame && (!strcmp(p.word, "nextlevel") || !strcmp(p.word, "prevlevel") || !strcmp(p.word, "restart")))
+    {
+        Answer(ANSWER_REFUSED, "%s can't be used in co-op.", p.word);
+    }
     else if (!strcmp(p.word, "nextlevel") || !strcmp(p.word, "prevlevel"))
     {
         if (gamestate != GS_LEVEL || !(p.word[0] == 'n' ? G_GotoNextLevel(NULL, NULL) : G_GotoPrevLevel()))

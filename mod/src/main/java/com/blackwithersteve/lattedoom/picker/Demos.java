@@ -16,9 +16,8 @@ import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-public final class Demos {
-    public static final int LIST = 0, BACK = 1, FOLDER = 2, WATCH = 3;
-    static final int[][] BUTTON_X = {null, {6, 92}, {186, 248}, {252, 314}};
+public final class Demos extends ListPage {
+    public static final int BACK = 1, FOLDER = 2, WATCH = 3;
     static final int LIST_X0 = 6, LIST_X1 = 206;
 
     public record Entry(DemoFile demo, WadFile game, List<WadFile> files, List<WadFile> patches, List<String> missing, boolean picked,
@@ -39,11 +38,11 @@ public final class Demos {
     }
 
     public final List<Entry> entries;
-    private int column = LIST, row, top;
     private boolean back, folder;
     private Entry watch;
 
     Demos(List<Entry> entries, String select) {
+        super(LIST_X0, LIST_X1, new int[][]{null, {6, 92}, {186, 248}, {252, 314}});
         this.entries = List.copyOf(entries);
         for (int i = 0; i < this.entries.size(); i++) {
             if (this.entries.get(i).key().equals(select)) {
@@ -160,16 +159,9 @@ public final class Demos {
         return new Entry(d, game, files, patches, missing, false, false);
     }
 
-    public int column() {
-        return column;
-    }
-
-    public int row() {
-        return row;
-    }
-
-    public int top() {
-        return top;
+    @Override
+    int size() {
+        return entries.size();
     }
 
     public Entry selected() {
@@ -194,51 +186,8 @@ public final class Demos {
         return w;
     }
 
-    void key(Picker.Key k) {
-        switch (k) {
-            case UP -> {
-                if (column != LIST) {
-                    toList(entries.size() - 1);
-                } else if (row == 0) {
-                    column = WATCH;
-                } else {
-                    row--;
-                    show();
-                }
-            }
-            case DOWN -> {
-                if (column != LIST) {
-                    toList(0);
-                } else if (row + 1 >= entries.size()) {
-                    column = WATCH;
-                } else {
-                    row++;
-                    show();
-                }
-            }
-            case LEFT -> {
-                if (column > BACK) {
-                    column--;
-                }
-            }
-            case RIGHT -> {
-                if (column != LIST && column < WATCH) {
-                    column++;
-                }
-            }
-            case ENTER -> activate();
-        }
-    }
-
-    private void toList(int r) {
-        if (!entries.isEmpty()) {
-            column = LIST;
-            row = Math.max(0, Math.min(r, entries.size() - 1));
-            show();
-        }
-    }
-
-    private void activate() {
+    @Override
+    void activate() {
         switch (column) {
             case BACK -> back = true;
             case FOLDER -> folder = true;
@@ -248,62 +197,6 @@ public final class Demos {
                     watch = e;
                 }
             }
-        }
-    }
-
-    private int[] itemAt(double fx, double fy) {
-        if (fx >= LIST_X0 && fx < LIST_X1 && fy >= 86 && fy < 86 + 10 * Picker.ROWS) {
-            final int r = top + (int) ((fy - 86) / 10);
-            return r < entries.size() ? new int[]{LIST, r} : null;
-        }
-        for (int b = BACK; b <= WATCH; b++) {
-            if (fx >= BUTTON_X[b][0] && fx < BUTTON_X[b][1] && fy >= Picker.PLAY_Y0 && fy < Picker.PLAY_Y1) {
-                return new int[]{b, 0};
-            }
-        }
-        return null;
-    }
-
-    boolean hover(double fx, double fy) {
-        final int[] at = itemAt(fx, fy);
-        if (at == null) {
-            return false;
-        }
-        column = at[0];
-        if (at[0] == LIST) {
-            row = at[1];
-        }
-        return true;
-    }
-
-    boolean click(double fx, double fy, boolean twice) {
-        final int[] at = itemAt(fx, fy);
-        if (at == null) {
-            return false;
-        }
-        final boolean again = at[0] == LIST && column == LIST && row == at[1] && twice;
-        hover(fx, fy);
-        if (at[0] != LIST || again) {
-            activate();
-        }
-        return true;
-    }
-
-    boolean scroll(double fx, double fy, double amount) {
-        if (fx >= LIST_X0 && fx < LIST_X1 && fy >= PickerFrame.TOP && fy < PickerFrame.BOTTOM) {
-            final int most = Math.max(0, entries.size() - Picker.ROWS);
-            top = Math.max(0, Math.min(most, top - (int) Math.signum(amount)));
-            row = Math.max(top, Math.min(top + Picker.ROWS - 1, row));
-            return true;
-        }
-        return false;
-    }
-
-    private void show() {
-        if (row < top) {
-            top = row;
-        } else if (row >= top + Picker.ROWS) {
-            top = row - Picker.ROWS + 1;
         }
     }
 

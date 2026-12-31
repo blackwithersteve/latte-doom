@@ -12,11 +12,14 @@
 		"issues": "https://github.com/blackwithersteve/latte-doom/issues"
 	},
 	"license": "GPL-3.0-or-later",
-	"environment": "client",
+	"environment": "*",
 	"mixins": [
 		"lattedoom.mixins.json"
 	],
 	"entrypoints": {
+		"main": [
+			"com.blackwithersteve.lattedoom.LatteDoom"
+		],
 		"client": [
 			"com.blackwithersteve.lattedoom.LatteDoomClient"
 		]

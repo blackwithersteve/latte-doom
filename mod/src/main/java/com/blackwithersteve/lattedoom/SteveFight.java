@@ -1,19 +1,17 @@
 package com.blackwithersteve.lattedoom;
 
+import com.blackwithersteve.lattedoom.coop.Net;
 import com.blackwithersteve.lattedoom.engine.WoofEngine;
 import com.blackwithersteve.lattedoom.engine.WoofNative;
 import com.blackwithersteve.lattedoom.scene.FreeCamera;
 import com.blackwithersteve.lattedoom.scene.SteveClip;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.server.IntegratedServer;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.UUID;
 
 final class SteveFight {
     private static final double MARGIN = 128;
@@ -24,9 +22,7 @@ final class SteveFight {
     static boolean preAttack(Minecraft mc, LocalPlayer p, int clicks) {
         final WoofEngine eng = Woof.engine();
         final FreeCamera.Anchor a = Steve.anchor();
-        final IntegratedServer server = mc.getSingleplayerServer();
-        if (clicks <= 0 || !Steve.on() || eng == null || !eng.running() || a == null || server == null || p.isSpectator()
-            || p.isUsingItem()) {
+        if (clicks <= 0 || !Steve.on() || eng == null || !eng.running() || a == null || p.isSpectator() || p.isUsingItem()) {
             return false;
         }
         final int[] t = target(mc, p, eng, a);
@@ -41,19 +37,8 @@ final class SteveFight {
         final double wx = a.worldX(x), wy = a.worldY(z), wz = a.worldZ(y);
         final SteveStrike.Kind kind = SteveStrike.kind(t[WoofNative.TARGET_TYPE]);
         final int range = SteveClip.fixed(Math.hypot(x - a.mapX(eye.x), y - a.mapY(eye.z)) + r + 16);
-        final UUID id = p.getUUID();
-        server.execute(() -> {
-            final ServerPlayer sp = server.getPlayerList().getPlayer(id);
-            if (sp == null) {
-                return;
-            }
-            final int damage = SteveStrike.swing(sp, kind, wx, wy, wz).doom();
-            mc.execute(() -> {
-                if (damage > 0 && Steve.on() && eng == Woof.engine() && eng.running()) {
-                    eng.nativeApi().postHostStrike(damage, range, angle, pitch, eyeAbove);
-                }
-            });
-        });
+        Coop.say(Net.STRIKE, b -> b.writeEnum(kind).writeDouble(wx).writeDouble(wy).writeDouble(wz)
+            .writeVarIntArray(new int[] {range, angle, pitch, eyeAbove}));
         p.resetAttackStrengthTicker();
         p.swing(InteractionHand.MAIN_HAND);
         return true;

@@ -4,6 +4,7 @@ engine/out-linux/
 mod/build/
 mod/.gradle/
 mod/run/
+mod/run-coop/
 .idea/
 *.iml
 .vscode/

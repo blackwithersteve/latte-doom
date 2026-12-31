@@ -68,6 +68,8 @@ static void RingPush(int type, int a, int b)
 
 static SDL_SpinLock mouse_lock;
 static float mouse_dx, mouse_dy;
+void latte_look_posted(float dx, float dy);
+void latte_look_read(float left_x, float left_y);
 
 void latte_post_key(int key, int down, int localized)
 {
@@ -79,6 +81,7 @@ void latte_post_mouse_move(float dx, float dy)
     SDL_LockSpinlock(&mouse_lock);
     mouse_dx += dx;
     mouse_dy += dy;
+    latte_look_posted(dx, dy);
     SDL_UnlockSpinlock(&mouse_lock);
 }
 
@@ -133,6 +136,7 @@ void latte_reset_mouse(void)
 {
     SDL_LockSpinlock(&mouse_lock);
     mouse_dx = mouse_dy = 0.0f;
+    latte_look_read(0, 0);
     SDL_UnlockSpinlock(&mouse_lock);
 }
 
@@ -239,6 +243,9 @@ void I_ReadMouse(void)
     if (ev.data1.f || ev.data2.f)
     {
         D_PostEvent(&ev);
+        SDL_LockSpinlock(&mouse_lock);
+        latte_look_read(mouse_dx, mouse_dy);
+        SDL_UnlockSpinlock(&mouse_lock);
     }
 }
 

@@ -1,5 +1,6 @@
 package com.blackwithersteve.lattedoom;
 
+import com.blackwithersteve.lattedoom.config.SteveLevel;
 import com.blackwithersteve.lattedoom.run.Altar;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
@@ -22,19 +23,6 @@ import java.util.Set;
 public final class SteveAltar {
     public static final int STEVE = -1;
     public static final String VITALITY = "vitality", PLATING = "plating", REPAIR = "repair";
-
-    public static int price(Holder<Enchantment> e, int next) {
-        return SteveSpoils.level.price(e.getRegisteredName(), next);
-    }
-
-    public static int rankPrice(int next) {
-        return SteveSpoils.level.rankPrice(next);
-    }
-
-    // -1: not mended
-    public static int repairPrice(ItemStack s) {
-        return SteveSpoils.level.repairPrice(s.getDamageValue(), s.getMaxDamage());
-    }
 
     public static List<Altar.Entry> entries(Player p) {
         final List<Altar.Entry> out = new ArrayList<>();
@@ -68,7 +56,8 @@ public final class SteveAltar {
     }
 
     private static Altar.Offer rank(Player p, String key, int now) {
-        final int next = now + 1, price = rankPrice(next), most = SteveSpoils.level.rankMost;
+        final SteveLevel lv = SteveSpoils.rules(p);
+        final int next = now + 1, price = lv.rankPrice(next), most = lv.rankMost;
         final Altar.State st = now >= most ? Altar.State.MAX : affords(p, price) ? Altar.State.OK : Altar.State.POOR;
         return new Altar.Offer(key, key.toUpperCase(Locale.ROOT), now, now >= most ? 0 : next, price, st);
     }
@@ -86,13 +75,14 @@ public final class SteveAltar {
 
     static List<Altar.Offer> offers(Player p, ItemStack s) {
         final List<Altar.Offer> out = new ArrayList<>();
+        final SteveLevel lv = SteveSpoils.rules(p);
         final ItemEnchantments has = s.getEnchantments();
         for (Holder<Enchantment> h : ordered(p.level().registryAccess().lookupOrThrow(Registries.ENCHANTMENT))) {
-            if (h.is(EnchantmentTags.CURSE) || !h.value().isSupportedItem(s) || !SteveSpoils.level.sells(h.getRegisteredName())) {
+            if (h.is(EnchantmentTags.CURSE) || !h.value().isSupportedItem(s) || !lv.sells(h.getRegisteredName())) {
                 continue;
             }
-            final int now = has.getLevel(h), max = SteveSpoils.level.most(h.getRegisteredName(), h.value().getMaxLevel());
-            final int price = price(h, now + 1);
+            final int now = has.getLevel(h), max = lv.most(h.getRegisteredName(), h.value().getMaxLevel());
+            final int price = lv.price(h.getRegisteredName(), now + 1);
             Altar.State st = now >= max ? Altar.State.MAX : affords(p, price) ? Altar.State.OK : Altar.State.POOR;
             for (Holder<Enchantment> other : has.keySet()) {
                 if (!other.equals(h) && !Enchantment.areCompatible(h, other)) {
@@ -101,7 +91,7 @@ public final class SteveAltar {
             }
             out.add(new Altar.Offer(h.getRegisteredName(), words(h.getRegisteredName()), now, now >= max ? 0 : now + 1, price, st));
         }
-        final int mend = s.isDamageableItem() && s.isDamaged() ? repairPrice(s) : -1;
+        final int mend = s.isDamageableItem() && s.isDamaged() ? lv.repairPrice(s.getDamageValue(), s.getMaxDamage()) : -1; // -1: not mended
         if (mend >= 0) {
             out.add(new Altar.Offer(REPAIR, "REPAIR", 0, 0, mend, affords(p, mend) ? Altar.State.OK : Altar.State.POOR));
         }
@@ -130,8 +120,9 @@ public final class SteveAltar {
                 return "no such rank";
             }
             final var type = vitality ? SteveGuard.VITALITY : SteveGuard.PLATING;
-            final int now = sp.getAttachedOrElse(type, 0), price = rankPrice(now + 1);
-            if (now >= SteveSpoils.level.rankMost) {
+            final SteveLevel lv = SteveSpoils.rules(sp);
+            final int now = sp.getAttachedOrElse(type, 0), price = lv.rankPrice(now + 1);
+            if (now >= lv.rankMost) {
                 return "at his most";
             }
             if (!affords(sp, price)) {

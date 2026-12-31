@@ -1,17 +1,20 @@
 package com.blackwithersteve.lattedoom;
 
+import com.blackwithersteve.lattedoom.coop.Games;
 import com.blackwithersteve.lattedoom.mixin.TridentAccess;
 import com.blackwithersteve.lattedoom.scene.FreeCamera;
 import com.blackwithersteve.lattedoom.scene.LevelSolid;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
@@ -106,8 +109,35 @@ public final class LevelShots {
     }
 
     private static Frame frame(Entity shot) {
+        return shot instanceof ThrownEnderpearl || !shot.level().dimension().equals(LevelWorld.KEY) ? null : frame(shot.level(), shot.getX());
+    }
+
+    static Frame frame(Level level, double x) {
+        final int place = Games.place(x);
+        if (place != 0 && level instanceof ServerLevel) {
+            return Games.frame(place);
+        }
         final Doom d = doom;
-        return d == null || shot instanceof ThrownEnderpearl || !shot.level().dimension().equals(LevelWorld.KEY) ? null : d.frame();
+        final Frame f = d == null ? null : d.frame();
+        return f != null && Games.place(f.anchor().ax()) == place ? f : null;
+    }
+
+    public static Vec3 clip(Entity e, Vec3 move) {
+        if (e instanceof Player || e instanceof Projectile || e.noPhysics || e.isPassenger() || !e.level().dimension().equals(LevelWorld.KEY)) {
+            return move;
+        }
+        final Frame f = frame(e.level(), e.getX());
+        if (f == null) {
+            // not told yet: it hangs until then
+            return e.level() instanceof ServerLevel && Games.place(e.getX()) != 0 ? Vec3.ZERO : move;
+        }
+        final FreeCamera.Anchor a = f.anchor();
+        final double up = FreeCamera.UNITS_PER_BLOCK / FreeCamera.STRETCH;
+        final double down = move.y * up;
+        final double[] c = f.solid().clip(f.heights(), a.mapX(e.getX()), a.mapY(e.getZ()), a.mapZ(e.getY()), e.getBbHeight() * up,
+            move.x * FreeCamera.UNITS_PER_BLOCK, -move.z * FreeCamera.UNITS_PER_BLOCK, down);
+        // exact when nothing stops it: Minecraft takes a hair less for a landing
+        return new Vec3(c[0] / FreeCamera.UNITS_PER_BLOCK, c[2] == down ? move.y : c[2] / up, -c[1] / FreeCamera.UNITS_PER_BLOCK);
     }
 
     private static boolean hits(Projectile shot) {
@@ -168,8 +198,9 @@ public final class LevelShots {
             (server, amount) -> {
                 HIT.computeIfAbsent(shot, s -> new IntOpenHashSet()).add(id);
                 final Doom d = doom;
-                if (server && d != null) {
-                    d.damage(id, SteveStrike.doom(amount));
+                final int damage = SteveStrike.doom(shot.getOwner() instanceof Player p ? p : null, amount);
+                if (server && !Games.shot(shot, id, damage) && d != null) {
+                    d.damage(id, damage);
                 }
             });
     }
